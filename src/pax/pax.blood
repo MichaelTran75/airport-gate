@@ -1,0 +1,988 @@
+namespace pax
+
+const FS: u64 = 20
+const IS: u64 = 16
+const NX: u64 = 166
+const NZ: u64 = 412
+const NC: u64 = 68392
+const WP: u64 = 24
+const HX: u64 = 42
+const HZ: u64 = 106
+const HN: u64 = 8904
+const VS: u64 = 24
+const HEAP: u64 = 68392
+const HCAP: u64 = 32768
+
+@inline(always)
+fn mn(a: f32, b: f32) -> f32 { if b < a { b } else { a } }
+@inline(always)
+fn mx(a: f32, b: f32) -> f32 { if b > a { b } else { a } }
+@inline(always)
+fn cl(x: f32, a: f32, b: f32) -> f32 { mn(b, mx(a, x)) }
+@inline(always)
+fn len(x: f32, y: f32) -> f32 { (x * x + y * y).sqrt() }
+@overflow(wrap) @inline(always)
+fn at(v: [i32], k: u64) -> u64 { v[k].to_u64() }
+
+@overflow(wrap)
+fn rnd(mut w: [i32]) -> f32 {
+    let x = w[0].to_u32()
+    x = x ^ (x << 13u32)
+    x = x ^ (x >> 17u32)
+    x = x ^ (x << 5u32)
+    w[0] = x.to_i32()
+    (x >> 8u32).to_f32() / 16777216.0
+}
+@overflow(wrap)
+fn pick(mut w: [i32], n: u64) -> u64 {
+    let k = (rnd(mut w) * n.to_f32()).to_u64()
+    if k >= n { n - 1 } else { k }
+}
+
+@overflow(wrap) @inline(always)
+fn cell(x: f32, z: f32) -> u64 {
+    let i = cl((x - 56.4) * 5.0, 0.0, 165.0).to_u64()
+    let j = cl((z + 44.0) * 5.0, 0.0, 411.0).to_u64()
+    j * NX + i
+}
+@overflow(wrap) @inline(always)
+fn cx(c: u64) -> f32 { 56.5 + (c % NX).to_f32() * 0.2 }
+@overflow(wrap) @inline(always)
+fn cz(c: u64) -> f32 { -43.9 + (c / NX).to_f32() * 0.2 }
+
+@overflow(wrap)
+@export("b_prep")
+pub fn prep(mut g: [u8]) {
+    for l in 0u64..2u64 {
+        let b = l * NC
+        for j in 1u64..NZ - 1 {
+            for i in 1u64..NX - 1 {
+                let k = b + j * NX + i
+                if g[k] == 1 && (g[k - 1] == 0 || g[k + 1] == 0 || g[k - NX] == 0 || g[k + NX] == 0 || g[k - NX - 1] == 0 || g[k - NX + 1] == 0 || g[k + NX - 1] == 0 || g[k + NX + 1] == 0) { g[k] = 2 }
+            }
+        }
+        for i in 0u64..NX { g[b + i] = 0; g[b + NC - 1 - i] = 0 }
+        for j in 0u64..NZ { g[b + j * NX] = 0; g[b + j * NX + NX - 1] = 0 }
+    }
+}
+
+@overflow(wrap)
+fn free_near(g: [u8], b: u64, c: u64) -> u64 {
+    if g[b + c] != 0 { return c }
+    let ci = (c % NX).to_i64()
+    let cj = (c / NX).to_i64()
+    for r in 1i64..7i64 {
+        let best = NC
+        let bd = 999i64
+        let dj = -r
+        while dj <= r {
+            let di = -r
+            while di <= r {
+                let i = ci + di
+                let j = cj + dj
+                if i >= 0 && j >= 0 && i < 166 && j < 412 {
+                    let k = (j * 166 + i).to_u64()
+                    let d = di * di + dj * dj
+                    if g[b + k] != 0 && g[b + k] < 3 && d < bd { bd = d; best = k }
+                }
+                di += 1
+            }
+            dj += 1
+        }
+        if best < NC { return best }
+    }
+    c
+}
+
+@overflow(wrap)
+fn clear(g: [u8], b: u64, ax: f32, az: f32, bx: f32, bz: f32) -> bool {
+    let dx = bx - ax
+    let dz = bz - az
+    let d = len(dx, dz)
+    if d < 0.01 { return true }
+    let m = (d * 10.0).to_u64() + 1
+    let px = -dz / d * 0.12
+    let pz = dx / d * 0.12
+    for q in 0..m + 1 {
+        let u = q.to_f32() / m.to_f32()
+        let x = ax + dx * u
+        let z = az + dz * u
+        let a = g[b + cell(x, z)]
+        if a == 0 || a > 2 { return false }
+        let c = g[b + cell(x + px, z + pz)]
+        if c == 0 || c > 2 { return false }
+        let e = g[b + cell(x - px, z - pz)]
+        if e == 0 || e > 2 { return false }
+    }
+    true
+}
+
+@overflow(wrap)
+fn push(mut s: [u32], n: u64, key: u32) -> u64 {
+    if n >= HCAP { return n }
+    let k = n
+    while k > 0 {
+        let u = (k - 1) / 2
+        let v = s[HEAP + u]
+        if v <= key { break }
+        s[HEAP + k] = v
+        k = u
+    }
+    s[HEAP + k] = key
+    n + 1
+}
+@overflow(wrap)
+fn pop(mut s: [u32], n: u64) {
+    let m = n - 1
+    let key = s[HEAP + m]
+    let k = 0u64
+    while true {
+        let c = 2 * k + 1
+        if c >= m { break }
+        if c + 1 < m && s[HEAP + c + 1] < s[HEAP + c] { c += 1 }
+        if s[HEAP + c] >= key { break }
+        s[HEAP + k] = s[HEAP + c]
+        k = c
+    }
+    s[HEAP + k] = key
+}
+@overflow(wrap) @inline(always)
+fn far(a: u64, b: u64) -> u64 {
+    let ax = a % NX
+    let bx = b % NX
+    let az = a / NX
+    let bz = b / NX
+    let dx = if ax > bx { ax - bx } else { bx - ax }
+    let dz = if az > bz { az - bz } else { bz - az }
+    if dx > dz { dz * 14 + (dx - dz) * 10 } else { dx * 14 + (dz - dx) * 10 }
+}
+
+@overflow(wrap)
+fn route(g: [u8], mut s: [u32], mut p: [f32], base: u64, l: u64, x0: f32, z0: f32, x1: f32, z1: f32) -> u64 {
+    let b = l * NC
+    let a = free_near(g, b, cell(x0, z0))
+    let goal = free_near(g, b, cell(x1, z1))
+    for k in 0..NC { s[k] = 0xFFFFFFFFu32 }
+    s[a] = 15u32
+    let hn = push(mut s, 0, (far(a, goal) * 131072 + a).to_u32())
+    let found = false
+    while hn > 0 {
+        let key = s[HEAP].to_u64()
+        pop(mut s, hn)
+        hn -= 1
+        let c = key & 131071
+        let gc = s[c].to_u64() >> 4
+        if c == goal { found = true; break }
+        if gc + far(c, goal) < key >> 17 { continue }
+        let kc = g[b + c]
+        for d in 0u64..8u64 {
+            let up = d == 2 || d == 4 || d == 5
+            let dn = d == 3 || d == 6 || d == 7
+            let side = d != 2 && d != 3
+            if kc == 3 && (side || dn) { continue }
+            if kc == 4 && (side || up) { continue }
+            let e = if d == 0 { c + 1 } else { if d == 1 { c - 1 } else { if d == 2 { c + NX } else { if d == 3 { c - NX } else { if d == 4 { c + NX + 1 } else { if d == 5 { c + NX - 1 } else { if d == 6 { c - NX + 1 } else { c - NX - 1 } } } } } } }
+            let ke = g[b + e]
+            if ke == 0 { continue }
+            if ke == 3 && (side || dn) { continue }
+            if ke == 4 && (side || up) { continue }
+            let q = 10u64
+            if d > 3 {
+                let ex = if d == 4 || d == 6 { c + 1 } else { c - 1 }
+                let ez = if up { c + NX } else { c - NX }
+                if g[b + ex] == 0 || g[b + ez] == 0 { continue }
+                q = 14
+            }
+            if ke == 2 { q += 12 }
+            if ke > 2 { q = 8 }
+            let v = gc + q
+            if v < s[e].to_u64() >> 4 {
+                s[e] = ((v << 4) | d).to_u32()
+                let fk = v + far(e, goal)
+                if fk < 32767 { hn = push(mut s, hn, (fk * 131072 + e).to_u32()) }
+            }
+        }
+    }
+    if !found { return 0 }
+    let m = 0u64
+    let c = goal
+    while m < HCAP - 1 {
+        s[HEAP + m] = c.to_u32()
+        m += 1
+        let d = s[c].to_u64() & 15
+        if d == 15 { break }
+        c = if d == 0 { c - 1 } else { if d == 1 { c + 1 } else { if d == 2 { c - NX } else { if d == 3 { c + NX } else { if d == 4 { c - NX - 1 } else { if d == 5 { c - NX + 1 } else { if d == 6 { c + NX - 1 } else { c + NX + 1 } } } } } } }
+    }
+    let n = 0u64
+    let ax = x0
+    let az = z0
+    let last = a
+    let k = m - 1
+    while k > 0 && n < WP - 2 {
+        k -= 1
+        let e = s[HEAP + k].to_u64()
+        let ke = g[b + e]
+        let kl = g[b + last]
+        if (ke > 2) != (kl > 2) {
+            p[base + n * 2] = cx(last); p[base + n * 2 + 1] = cz(last)
+            p[base + n * 2 + 2] = cx(e); p[base + n * 2 + 3] = cz(e)
+            n += 2
+            ax = cx(e); az = cz(e)
+        } else {
+            if ke < 3 && !clear(g, b, ax, az, cx(e), cz(e)) && last != a {
+                p[base + n * 2] = cx(last); p[base + n * 2 + 1] = cz(last)
+                n += 1
+                ax = cx(last); az = cz(last)
+            }
+        }
+        last = e
+    }
+    let end = k == 0 && g[b + cell(x1, z1)] != 0
+    p[base + n * 2] = if end { x1 } else { cx(last) }
+    p[base + n * 2 + 1] = if end { z1 } else { cz(last) }
+    n + 1
+}
+
+@overflow(wrap)
+fn claim(mut w: [i32], k: u64) -> i32 {
+    let o = at(w, 4) + k * 2
+    let a = at(w, o)
+    let n = at(w, o + 1)
+    if n == 0 { return -1 }
+    let r = pick(mut w, n)
+    for q in 0..n {
+        let c = a + (r + q) % n
+        let e = at(w, 3) + c * 4 + 3
+        if w[e] == 0 { w[e] = 1; return c.to_i32() }
+    }
+    -1
+}
+@overflow(wrap)
+fn leave(i: u64, mut n: [i32], mut w: [i32]) {
+    let c = n[i * IS + 2]
+    if c >= 0 { w[at(w, 3) + c.to_u64() * 4 + 3] = 0; n[i * IS + 2] = -1 }
+}
+@overflow(wrap) @inline(always)
+fn line(w: [i32], c: i32, k: i32) -> u64 { (w[at(w, 3) + c.to_u64() * 4] + k).to_u64() * 8 }
+
+@overflow(wrap)
+fn head_for(i: u64, c: i32, mut f: [f32], mut n: [i32], w: [i32], t: [f32]) {
+    let a = i * FS
+    let e = i * IS
+    let q = line(w, c, 0)
+    n[e + 2] = c
+    n[e + 8] = 0
+    n[e + 12] = 0
+    f[a + 12] = t[q]
+    f[a + 13] = t[q + 1]
+    n[e] = if t[q + 6].to_i32() & 64 != 0 { 0 } else { 2 }
+}
+@overflow(wrap)
+fn go_group(i: u64, k: u64, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) -> bool {
+    let c = claim(mut w, k)
+    if c < 0 { return false }
+    head_for(i, c, mut f, mut n, w, t)
+    true
+}
+@overflow(wrap) @inline(always)
+fn room(w: [i32], q: u64) -> i32 { let o = at(w, 5) + q * 5
+    w[o + 1] - w[o + 3] }
+@overflow(wrap)
+fn join(i: u64, q: u64, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) -> bool {
+    let o = at(w, 5) + q * 5
+    if w[o + 3] >= w[o + 1] { return false }
+    let k = w[o + 3]
+    w[o + 3] += 1
+    let e = i * IS
+    n[e + 3] = q.to_i32()
+    n[e + 5] = k
+    n[e + 12] = 1
+    n[e] = 0
+    let m = (w[o] + k).to_u64() * 8
+    f[i * FS + 12] = t[m]
+    f[i * FS + 13] = t[m + 1]
+    true
+}
+@overflow(wrap)
+fn shortest(mut w: [i32], a: u64, b: u64) -> u64 {
+    let best = a
+    let r = -1i32
+    let d = pick(mut w, b - a)
+    for k in 0..b - a {
+        let q = a + (k + d) % (b - a)
+        let m = room(w, q)
+        if m > r { r = m; best = q }
+    }
+    best
+}
+@overflow(wrap)
+fn pause(i: u64, s: f32, mut f: [f32], mut n: [i32]) { n[i * IS] = 5; f[i * FS + 8] = s }
+
+@overflow(wrap)
+fn born(i: u64, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) {
+    let a = i * FS
+    let e = i * IS
+    w[8] += 1
+    let arr = i.to_i32() < w[10]
+    let foot = rnd(mut w) < 0.1
+    let k = if arr { 25u64 } else { 29u64 }
+    let o = at(w, 4) + k * 2
+    let c = at(w, o) + pick(mut w, at(w, o + 1))
+    let q = line(w, c.to_i32(), 0)
+    f[a] = t[q] + (rnd(mut w) - 0.5) * 0.3
+    f[a + 2] = t[q + 1] + (rnd(mut w) - 0.5) * 0.6
+    f[a + 3] = t[q + 2]
+    f[a + 4] = t[q + 3]
+    f[a + 5] = 0.0
+    f[a + 6] = 0.0
+    f[a + 7] = 0.5 + rnd(mut w) * 0.17
+    f[a + 10] = 0.0
+    f[a + 11] = 0.0
+    f[a + 17] = 0.0
+    f[a + 18] = 0.0
+    n[e + 2] = -1
+    n[e + 3] = -1
+    n[e + 9] = 0
+    n[e + 1] = if arr { 10 } else { 0 }
+    n[e + 10] = if arr { 2 } else { if rnd(mut w) < 0.62 { 1 } else { 2 } }
+    n[e + 11] = 1 + pick(mut w, 3).to_i32()
+    n[e + 13] = 0
+    pause(i, rnd(mut w) * 5.0, mut f, mut n)
+    if !arr && !foot { n[e] = 6 }
+}
+
+@overflow(wrap)
+fn decide(i: u64, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) {
+    let e = i * IS
+    leave(i, mut n, mut w)
+    let j = n[e + 1]
+    if j == 20 { head_for(i, n[e + 14], mut f, mut n, w, t)
+        return }
+    if j == 21 { if !go_group(i, at(n, e + 14), mut f, mut n, mut w, t) { pause(i, 3.0, mut f, mut n) }
+        return }
+    if j == 0 { if join(i, 0, mut f, mut n, mut w, t) { n[e + 1] = 1 } else { if !go_group(i, 24, mut f, mut n, mut w, t) { pause(i, 2.0, mut f, mut n) } }
+        return }
+    if j == 1 {
+        n[e + 1] = 2
+        let r = rnd(mut w)
+        if n[e + 10] & 1 != 0 || r < 0.15 { let q = shortest(mut w, 1, 7)
+            if join(i, q, mut f, mut n, mut w, t) { return } }
+        if r < 0.7 && go_group(i, 15, mut f, mut n, mut w, t) { return }
+        j = 2
+    }
+    if j == 2 {
+        n[e + 1] = 3
+        if rnd(mut w) < 0.3 && go_group(i, 16, mut f, mut n, mut w, t) { return }
+        j = 3
+    }
+    if j == 3 {
+        n[e + 1] = 4
+        let q = if rnd(mut w) < 0.66 { 8u64 } else { 7u64 }
+        if join(i, q, mut f, mut n, mut w, t) || join(i, 15 - q, mut f, mut n, mut w, t) { return }
+        n[e + 1] = 3
+        if !go_group(i, 16, mut f, mut n, mut w, t) { pause(i, 3.0, mut f, mut n) }
+        return
+    }
+    if j == 4 {
+        let q = shortest(mut w, 9, 13)
+        if join(i, q, mut f, mut n, mut w, t) { n[e + 1] = 5 } else { pause(i, 1.0, mut f, mut n) }
+        return
+    }
+    if j == 5 {
+        if n[e + 11] > 0 {
+            n[e + 11] -= 1
+            let r = rnd(mut w)
+            let k = if r < 0.28 { 17u64 } else { if r < 0.54 { 18 } else { if r < 0.72 { 19 } else { if r < 0.8 { 20 } else { if r < 0.9 { 21 } else { if r < 0.95 { 22 } else { 26 } } } } } }
+            if go_group(i, k, mut f, mut n, mut w, t) || go_group(i, 17, mut f, mut n, mut w, t) { return }
+            pause(i, 1.0, mut f, mut n)
+            return
+        }
+        n[e + 1] = 7
+        if rnd(mut w) < 0.6 && go_group(i, 17, mut f, mut n, mut w, t) { return }
+        j = 7
+    }
+    if j == 7 {
+        if i % 9 < 4 { n[e + 1] = 8
+            if go_group(i, 28, mut f, mut n, mut w, t) { return } }
+        let q = shortest(mut w, 13, 15)
+        if join(i, q, mut f, mut n, mut w, t) { n[e + 1] = 8; return }
+        if !go_group(i, 17, mut f, mut n, mut w, t) { pause(i, 2.0, mut f, mut n) }
+        return
+    }
+    if j == 10 {
+        n[e + 1] = 11
+        if go_group(i, 23, mut f, mut n, mut w, t) { return }
+        j = 11
+    }
+    if j == 11 || j == 12 {
+        n[e + 1] = 12
+        for _q in 0u64..4u64 { let c = pick(mut w, at(w, 11))
+            if go_group(i, at(w, at(w, 13) + c * 5), mut f, mut n, mut w, t) { return } }
+        n[e + 1] = 8
+        if go_group(i, 27, mut f, mut n, mut w, t) { return }
+    }
+    born(i, mut f, mut n, mut w, t)
+}
+
+@overflow(wrap)
+fn call(i: u64, c: i32, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) {
+    let q = n[i * IS + 3]
+    let o = at(w, 5) + q.to_u64() * 5
+    w[o + 3] -= 1
+    w[o + 4] -= 1
+    for k in 0..at(w, 1) { let e = k * IS
+        if k != i && n[e] == 4 && n[e + 3] == q { n[e + 4] -= 1 } }
+    n[i * IS + 3] = -1
+    head_for(i, c, mut f, mut n, w, t)
+}
+
+@overflow(wrap)
+@export("b_seed")
+pub fn seed(mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) {
+    for i in 0..at(w, 1) {
+        let a = i * FS
+        let e = i * IS
+        if i >= at(w, 12) {
+            n[e + 2] = -1; n[e + 3] = -1
+            f[a + 7] = 0.42; f[a + 4] = 1.0; f[a + 11] = 1.0; f[a + 17] = 1.0
+            let c = if n[e + 1] == 20 { n[e + 14] } else { claim(mut w, at(n, e + 14)) }
+            if c < 0 { pause(i, 1.0, mut f, mut n)
+                continue }
+            if n[e + 1] == 21 { n[e + 2] = c }
+            head_for(i, c, mut f, mut n, w, t)
+            let q = line(w, c, 0)
+            f[a] = t[q]; f[a + 2] = t[q + 1]; f[a + 3] = t[q + 2]; f[a + 4] = t[q + 3]
+            f[a + 10] = (t[q + 6].to_i32() & 1).to_f32()
+            n[e + 9] = w[at(w, 3) + c.to_u64() * 4 + 2]
+            n[e] = 3
+            f[a + 8] = rnd(mut w) * t[q + 5]
+            continue
+        }
+        born(i, mut f, mut n, mut w, t)
+        f[a + 8] = rnd(mut w) * 40.0
+        let r = rnd(mut w)
+        let k = 99u64
+        let j = 5i32
+        if i.to_i32() < w[10] { if r < 0.7 { k = 23; j = 11 } } else {
+            if r < 0.13 { n[e + 1] = 0; f[a + 8] = rnd(mut w) * 30.0; continue }
+            if r < 0.4 {
+                let q = if r < 0.17 { 0u64 } else { if r < 0.25 { 1 + pick(mut w, 6) } else { if r < 0.3 { 7 + pick(mut w, 2) } else { if r < 0.35 { 9 + pick(mut w, 4) } else { 13 + pick(mut w, 2) } } } }
+                let o = at(w, 5) + q * 5
+                if w[o + 3] < w[o + 1] - 1 {
+                    let m = (w[o] + w[o + 3]).to_u64() * 8
+                    f[a + 17] = 1.0; f[a + 11] = 1.0
+                    n[e] = 4; n[e + 1] = if q == 0 { 1 } else { if q < 7 { 2 } else { if q < 9 { 4 } else { if q < 13 { 5 } else { 8 } } } }; n[e + 3] = q.to_i32(); n[e + 4] = w[o + 3]; n[e + 5] = w[o + 3]; n[e + 9] = if q == 0 { 0 } else { 1 }
+                    w[o + 3] += 1; w[o + 4] += 1
+                    f[a] = t[m]; f[a + 2] = t[m + 1]; f[a + 3] = t[m + 2]; f[a + 4] = t[m + 3]
+                    continue
+                }
+            }
+            k = if r < 0.46 { 16u64 } else { if r < 0.66 { 17 } else { if r < 0.8 { 18 } else { if r < 0.9 { 19 } else { if r < 0.96 { 21 } else { 22 } } } } }
+            j = if k == 16 { 3 } else { 5 }
+        }
+        if k == 99 { continue }
+        let c = claim(mut w, k)
+        if c < 0 { continue }
+        let m = w[at(w, 3) + c.to_u64() * 4 + 1] - 1
+        let u = if m > 1 { 1i32 } else { 0i32 }
+        let q = line(w, c, u)
+        f[a + 17] = 1.0; f[a + 11] = 1.0
+        n[e] = 3; n[e + 1] = j; n[e + 2] = c; n[e + 8] = u; n[e + 9] = w[at(w, 3) + c.to_u64() * 4 + 2]
+        f[a] = t[q]; f[a + 2] = t[q + 1]; f[a + 3] = t[q + 2]; f[a + 4] = t[q + 3]
+        f[a + 10] = (t[q + 6].to_i32() & 1).to_f32()
+        f[a + 8] = rnd(mut w) * t[q + 5]
+        if r > 0.5 { n[e + 10] = 2 }
+    }
+}
+
+@overflow(wrap)
+fn turn(a: u64, x: f32, z: f32, k: f32, mut f: [f32]) {
+    let d = len(x, z)
+    if d < 0.0001 { return }
+    let tx = x / d
+    let tz = z / d
+    let hx = f[a + 3]
+    let hz = f[a + 4]
+    if hx * tx + hz * tz < -0.9 { let sx = -hz
+        tx = sx; tz = hx }
+    let nx = hx + (tx - hx) * k
+    let nz = hz + (tz - hz) * k
+    let m = len(nx, nz)
+    if m > 0.0001 { f[a + 3] = nx / m; f[a + 4] = nz / m }
+}
+
+@overflow(wrap) @inline(always)
+fn hcell(x: f32, z: f32, l: i32) -> u64 {
+    let i = cl((x - 56.0) * 1.25, 0.0, 41.0).to_u64()
+    let j = cl((z + 44.0) * 1.25, 0.0, 105.0).to_u64()
+    (j * HX + i) + l.to_u64() * 4452
+}
+
+@overflow(wrap)
+fn walk(i: u64, dt: f32, mut f: [f32], mut n: [i32], mut w: [i32], g: [u8], p: [f32], h: [i32]) -> bool {
+    let a = i * FS
+    let e = i * IS
+    let b = at(n, e + 9) * NC
+    let x = f[a]
+    let z = f[a + 2]
+    let q = i * WP * 2 + at(n, e + 7) * 2
+    let dx = p[q] - x
+    let dz = p[q + 1] - z
+    let d = len(dx, dz)
+    let fin = n[e + 7] + 1 >= n[e + 6]
+    let pass = false
+    if !fin { let ux = p[q + 2] - p[q]
+        let uz = p[q + 3] - p[q + 1]
+        let lane = g[b + cell(p[q], p[q + 1])] > 2 || g[b + cell(p[q + 2], p[q + 3])] > 2
+        pass = d < 0.05 || lane && d < 0.14 || (d < 0.2 || d < 0.5 && dx * ux + dz * uz < 0.0) && clear(g, b, x, z, p[q + 2], p[q + 3]) }
+    if fin && d < (if n[e + 12] == 1 { 0.5 } else { 0.07 }) || pass {
+        if fin { return true }
+        n[e + 7] += 1
+        return false
+    }
+    let kind = g[b + cell(x, z)]
+    let belt = kind > 2
+    let v0 = if belt && i % 3 == 0 { 0.0 } else { f[a + 7] }
+    if fin && d < 0.3 { v0 = v0 * (0.35 + 0.65 * d / 0.3) }
+    let vx = f[a + 5]
+    let vz = f[a + 6]
+    let fx = (dx / d * v0 - vx) * 3.0
+    let fz = (dz / d * v0 - vz) * 3.0
+    let ghost = f[a + 19] > 0.0
+    if ghost { f[a + 19] -= dt }
+    if !belt {
+        let l = n[e + 9]
+        let hi = cl((x - 56.0) * 1.25, 0.0, 41.0).to_i64()
+        let hj = cl((z + 44.0) * 1.25, 0.0, 105.0).to_i64()
+        for jj in hj - 1..hj + 2 { for ii in hi - 1..hi + 2 {
+            if ii < 0 || jj < 0 || ii > 41 || jj > 105 { continue }
+            let o = h[(jj * 42 + ii).to_u64() + l.to_u64() * 4452]
+            while o >= 0 {
+                let c = o.to_u64()
+                o = h[HN + c]
+                if c == i { continue }
+                let r = c * FS
+                let px = f[r] - x
+                let pz = f[r + 2] - z
+                let d2 = px * px + pz * pz
+                if d2 > 1.0 || f[r + 11] < 0.3 { continue }
+                let dd = d2.sqrt() + 0.0001
+                let rad = if ghost { 0.14 } else { 0.27 }
+                if dd < rad {
+                    let m = (rad - dd) * (if ghost { 8.0 } else { 26.0 })
+                    fx -= px / dd * m; fz -= pz / dd * m
+                    fx += -pz / dd * m * 0.35; fz += px / dd * m * 0.35
+                    continue
+                }
+                if ghost { continue }
+                let sx = vx - f[r + 5]
+                let sz = vz - f[r + 6]
+                let aa = sx * sx + sz * sz
+                let bb = px * sx + pz * sz
+                if aa < 0.0001 || bb <= 0.0 { continue }
+                let disc = bb * bb - aa * (d2 - rad * rad)
+                if disc <= 0.0 { continue }
+                let tau = (bb - disc.sqrt()) / aa
+                if tau > 2.2 { continue }
+                let nx = (sx * tau - px) / rad
+                let nz = (sz * tau - pz) / rad
+                let m = (2.2 - tau) * 0.55 / (tau + 0.25)
+                fx += (nx - pz / dd * 0.5) * m
+                fz += (nz + px / dd * 0.5) * m
+            }
+        } }
+    }
+    let fm = len(fx, fz)
+    if fm > 3.0 { fx = fx * 3.0 / fm; fz = fz * 3.0 / fm }
+    vx += fx * dt; vz += fz * dt
+    let sp = len(vx, vz)
+    let top = f[a + 7] * 1.15
+    if sp > top { vx = vx * top / sp; vz = vz * top / sp; sp = top }
+    let carry = if kind == 3 { 0.15 } else { if kind == 4 { -0.15 } else { 0.0 } }
+    let mx1 = vx * dt
+    let mz1 = (vz + carry) * dt
+    if g[b + cell(x + mx1, z + mz1)] != 0 || g[b + cell(x, z)] == 0 { f[a] = x + mx1; f[a + 2] = z + mz1 } else {
+        if g[b + cell(x + mx1, z)] != 0 { f[a] = x + mx1; vz = 0.0 } else { if g[b + cell(x, z + mz1)] != 0 { f[a + 2] = z + mz1; vx = 0.0 } else { vx = 0.0; vz = 0.0 } }
+    }
+    f[a + 5] = vx; f[a + 6] = vz
+    if sp > 0.06 { turn(a, vx, vz, mn(1.0, dt * 7.0), mut f) } else { if belt { turn(a, 0.0, carry, mn(1.0, dt * 4.0), mut f) } }
+    f[a + 14] += dt
+    if f[a + 14] > 2.5 {
+        if len(f[a] - f[a + 15], f[a + 2] - f[a + 16]) < 0.2 { w[7] += 1; n[e] = 0; f[a + 19] = 1.6 }
+        f[a + 14] = 0.0; f[a + 15] = f[a]; f[a + 16] = f[a + 2]
+    }
+    false
+}
+
+@overflow(wrap)
+fn slide(a: u64, tx: f32, tz: f32, v: f32, dt: f32, mut f: [f32]) -> bool {
+    let dx = tx - f[a]
+    let dz = tz - f[a + 2]
+    let d = len(dx, dz)
+    let m = v * dt
+    if d <= m + 0.0001 { f[a] = tx; f[a + 2] = tz; f[a + 5] = 0.0; f[a + 6] = 0.0; return true }
+    f[a] += dx / d * m; f[a + 2] += dz / d * m
+    f[a + 5] = dx / d * v; f[a + 6] = dz / d * v
+    false
+}
+
+@overflow(wrap)
+fn ahead(i: u64, ux: f32, uz: f32, f: [f32], n: [i32], h: [i32]) -> bool {
+    let a = i * FS
+    let l = n[i * IS + 9]
+    let hi = cl((f[a] - 56.0) * 1.25, 0.0, 41.0).to_i64()
+    let hj = cl((f[a + 2] + 44.0) * 1.25, 0.0, 105.0).to_i64()
+    for jj in hj - 1..hj + 2 { for ii in hi - 1..hi + 2 {
+        if ii < 0 || jj < 0 || ii > 41 || jj > 105 { continue }
+        let o = h[(jj * 42 + ii).to_u64() + l.to_u64() * 4452]
+        while o >= 0 {
+            let c = o.to_u64()
+            o = h[HN + c]
+            if c == i || f[c * FS + 11] < 0.3 || f[c * FS + 10] > 0.5 { continue }
+            let px = f[c * FS] - f[a]
+            let pz = f[c * FS + 2] - f[a + 2]
+            let s = px * ux + pz * uz
+            let y = px * uz - pz * ux
+            if s > 0.02 && s < 0.3 && y < 0.16 && y > -0.16 { return true }
+        }
+    } }
+    false
+}
+
+@inline(always)
+fn abs(a: f32) -> f32 { mx(a, -a) }
+@inline(always)
+fn ease(u: f32) -> f32 { let k = cl(u, 0.0, 1.0)
+    k * k * (3.0 - 2.0 * k) }
+@inline(always)
+fn hump(z: f32) -> f32 { let d = mn(abs(z + 24.0), abs(z - 6.0))
+    0.006 + 0.137 * cl((1.6 - d) / 0.6, 0.0, 1.0) }
+@inline(always)
+fn half(k: f32) -> f32 { if k > 1.5 { 2.25 } else { 1.15 } }
+
+@overflow(wrap)
+fn fresh(a: u64, mut v: [f32], mut w: [i32]) {
+    let k = v[a + 15]
+    let c = pick(mut w, 3)
+    let r = 0.949f32
+    let g = 0.933f32
+    let b = 0.878f32
+    if k < 0.5 { if c > 0 { r = 0.91; g = 0.69; b = 0.25 } else { r = 0.37; g = 0.56; b = 0.5 } }
+    if k > 0.5 && k < 1.5 { if c == 0 { r = 0.2; g = 0.19; b = 0.18 } else { if c == 1 { r = 0.25; g = 0.32; b = 0.4 } else { r = 0.55; g = 0.55; b = 0.54 } } }
+    v[a + 20] = r; v[a + 21] = g; v[a + 22] = b
+    v[a + 17] = if k > 1.5 { 9.0 + pick(mut w, 7).to_f32() } else { 1.0 + pick(mut w, 3).to_f32() }
+    v[a + 19] = if k > 1.5 { 14.0 } else { 1.0 + pick(mut w, 2).to_f32() }
+    v[a + 7] = 0.0; v[a + 9] = 0.0; v[a + 10] = 0.0; v[a + 18] = 0.0
+}
+
+@overflow(wrap)
+@export("b_park")
+pub fn park(mut v: [f32], mut w: [i32]) {
+    for c in 0..at(w, 11) {
+        let a = c * VS
+        fresh(a, mut v, mut w)
+        v[a + 5] = 1.0
+        if c % 3 != 1 { v[a] = 90.06; v[a + 1] = 0.006; v[a + 2] = v[a + 14]; v[a + 8] = 1.0; v[a + 12] = 2.0; v[a + 18] = rnd(mut w) * 4.0 } else { v[a + 13] = 1.0 + c.to_f32() * 1.5 }
+    }
+}
+
+@overflow(wrap)
+fn drop_one(c: u64, mut v: [f32], mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) -> bool {
+    let cnt = at(w, 12)
+    let a = c * VS
+    let s = at(w, 13) + c * 5
+    let bus = v[a + 15] > 1.5
+    let r = pick(mut w, cnt)
+    for q in 0..cnt {
+        let i = (r + q) % cnt
+        let e = i * IS
+        if n[e] != 6 { continue }
+        let roll = n[e + 10] & 1 != 0
+        let alt = if bus { v[a + 17].to_i32() & 1 != 0 } else { roll }
+        let pl = w[if alt { s + 2 } else { s + 1 }]
+        if !bus && roll { n[e + 10] = 0; v[a + 7] = 6.5 }
+        n[e + 1] = 0
+        n[e + 9] = 0
+        head_for(i, pl, mut f, mut n, w, t)
+        n[e + 2] = pl
+        let b = i * FS
+        f[b] = if bus { 89.7 } else { 89.85 }
+        f[b + 2] = t[line(w, pl, 0) + 1]
+        f[b + 3] = -1.0; f[b + 4] = 0.0; f[b + 5] = 0.0; f[b + 6] = 0.0
+        f[b + 11] = 0.0; f[b + 14] = 0.0; f[b + 17] = 1.0
+        return true
+    }
+    false
+}
+
+@overflow(wrap)
+fn board_one(c: u64, mut v: [f32], mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) -> bool {
+    let a = c * VS
+    let s = at(w, 13) + c * 5
+    let o = at(w, 4) + at(w, s) * 2
+    let lo = w[o]
+    let hi = lo + w[o + 1]
+    let bus = v[a + 15] > 1.5
+    for i in 0..at(w, 12) {
+        let e = i * IS
+        if n[e] != 3 || n[e + 1] != 12 || n[e + 2] < lo || n[e + 2] >= hi { continue }
+        let roll = n[e + 10] & 1 != 0
+        let alt = if bus { i % 2 == 1 } else { roll }
+        leave(i, mut n, mut w)
+        n[e + 1] = 13
+        n[e + 14] = c.to_i32()
+        let pl = w[if alt { s + 4 } else { s + 3 }]
+        head_for(i, pl, mut f, mut n, w, t)
+        if !bus && roll { v[a + 7] = 9.0 }
+        return true
+    }
+    false
+}
+
+@overflow(wrap)
+fn cars(dt: f32, mut v: [f32], mut f: [f32], mut n: [i32], mut w: [i32], t: [f32]) {
+    let nv = at(w, 11)
+    for c in 0..nv {
+        let a = c * VS
+        let ph = v[a + 12].to_i32()
+        let kind = v[a + 15]
+        let hl = half(kind)
+        let run = if kind > 1.5 { 5.8 } else { 4.6 }
+        let zs = v[a + 14]
+        let z = v[a + 2]
+        let sp = v[a + 16]
+        let stop = ph > 1 && ph < 5
+        if ph == 0 {
+            v[a + 13] -= dt
+            v[a + 8] = 0.0
+            if v[a + 13] > 0.0 { continue }
+            let busy = false
+            for b in 0..nv { let q = v[b * VS + 12].to_i32()
+                if b != c && (q == 1 || q == 5) && v[b * VS + 2] < -36.5 { busy = true } }
+            if busy { continue }
+            fresh(a, mut v, mut w)
+            v[a] = 91.75; v[a + 2] = -46.8 + hl; v[a + 4] = 0.0; v[a + 5] = 1.0; v[a + 16] = 2.4; v[a + 12] = 1.0
+            continue
+        }
+        if !stop {
+            let lim = 2.6f32
+            if ph == 1 { lim = mn(lim, (1.7 * mx(0.0, zs - z)).sqrt() + 0.03) }
+            for k in 0u64..2u64 { let c0 = if k == 0 { -24.0f32 } else { 6.0f32 }
+                let d = c0 - 1.6 - z - hl * 0.6
+                if d > 0.0 { lim = mn(lim, (1.5 + 1.7 * d).sqrt()) } else { if z - hl * 0.6 < c0 + 1.6 { lim = mn(lim, 1.22) } } }
+            for b in 0..nv { let o = b * VS
+                let q = v[o + 12].to_i32()
+                if b == c || !(q == 5 || q == 1 && v[o] > 90.5) { continue }
+                let d = v[o + 2] - z
+                if d <= 0.0 { continue }
+                lim = mn(lim, (1.7 * mx(0.0, d - hl - half(v[o + 15]) - 0.7)).sqrt()) }
+            v[a + 11] = if lim < sp - 0.02 { 1.0 } else { mx(0.0, v[a + 11] - dt * 4.0) }
+            sp += cl(lim - sp, -2.4 * dt, 0.9 * dt)
+            z += sp * dt
+            if ph == 1 && z >= zs { z = zs; sp = 0.0; v[a + 12] = 2.0; v[a + 18] = 0.3 }
+            let x = if ph == 1 { 91.75 - 1.69 * ease(1.0 - (zs - z) / run) } else { 90.06 + 1.69 * ease((z - zs) / run) }
+            let dz = z - v[a + 2]
+            if dz > 0.0001 { let dx = x - v[a]
+                let m = len(dx, dz)
+                v[a + 4] = dx / m; v[a + 5] = dz / m }
+            v[a + 6] += dz / (if kind > 1.5 { 0.23 } else { 0.157 })
+            if v[a + 6] > 62.83185 { v[a + 6] -= 62.83185 }
+            v[a] = x; v[a + 2] = z; v[a + 16] = sp
+            let end = 69.8 - hl
+            v[a + 8] = cl(mn(z + 46.8 - hl, end - z) * 0.7 + 0.02, 0.0, 1.0)
+            if z >= end { v[a + 12] = 0.0; v[a + 13] = if kind > 1.5 { 3.0 + rnd(mut w) * 9.0 } else { 1.0 + rnd(mut w) * 7.0 } }
+        } else {
+            v[a + 11] = 1.0
+            v[a + 18] -= dt
+            if ph == 2 && v[a + 9] > 0.95 && v[a + 18] <= 0.0 {
+                if v[a + 17] > 0.5 {
+                    if drop_one(c, mut v, mut f, mut n, mut w, t) { v[a + 17] -= 1.0
+                        v[a + 18] = if kind > 1.5 { 0.7 + rnd(mut w) * 0.5 } else { 1.8 + rnd(mut w) * 1.2 } } else { v[a + 17] = 0.0 }
+                } else { v[a + 12] = 3.0; v[a + 18] = 1.0
+                    v[a + 13] = if kind > 1.5 { 7.0 + rnd(mut w) * 6.0 } else { 3.0 + rnd(mut w) * 5.0 } }
+            }
+            if ph == 3 {
+                v[a + 13] -= dt
+                if v[a + 19] > 0.5 && v[a + 18] <= 0.0 && v[a + 13] > -6.0 { v[a + 18] = 1.1
+                    if board_one(c, mut v, mut f, mut n, mut w, t) { v[a + 19] -= 1.0 } }
+                let left = 0u64
+                for i in 0..at(w, 12) { if n[i * IS + 1] == 13 && n[i * IS + 14] == c.to_i32() && n[i * IS] < 5 { left += 1 } }
+                if v[a + 13] <= 0.0 && left == 0 && v[a + 7] <= 0.0 || v[a + 13] < -25.0 { v[a + 12] = 4.0; v[a + 13] = 0.8 }
+            }
+            if ph == 4 {
+                v[a + 13] -= dt
+                let busy = v[a + 9] > 0.01 || v[a + 10] > 0.01 || v[a + 13] > 0.0
+                for b in 0..nv { let o = b * VS
+                    let q = v[o + 12].to_i32()
+                    let d = v[o + 2] - z
+                    if b != c && (q == 1 || q == 5) && d > -7.5 - hl && d < run + 2.5 + hl { busy = true } }
+                if !busy { v[a + 12] = 5.0; v[a + 16] = 0.0 }
+            }
+        }
+        let go = if ph == 2 || ph == 3 { 1.0f32 } else { 0.0f32 }
+        v[a + 9] += cl(go - v[a + 9], -1.3 * dt, 1.3 * dt)
+        v[a + 7] = mx(0.0, v[a + 7] - dt)
+        let up = if v[a + 7] > 0.0 { 1.0f32 } else { 0.0f32 }
+        v[a + 10] += cl(up - v[a + 10], -1.2 * dt, 1.2 * dt)
+        let ax = hl * 0.6
+        let y1 = hump(v[a + 2] + ax)
+        let y0 = hump(v[a + 2] - ax)
+        v[a + 1] = (y1 + y0) * 0.5
+        v[a + 3] = (y1 - y0) / (2.0 * ax)
+    }
+}
+
+@overflow(wrap)
+fn gates(dt: f32, mut v: [f32], f: [f32], n: [i32], w: [i32]) {
+    for k in 0..at(w, 14) {
+        let a = (at(w, 11) + k) * VS
+        let go = 0.0f32
+        for i in 0..at(w, 1) { let b = i * FS
+            if n[i * IS + 9] == 0 && f[b + 11] > 0.3 && abs(f[b] - v[a]) < 1.15 && abs(f[b + 2] - v[a + 2]) < 0.95 { go = 1.0 } }
+        v[a + 9] += cl(go - v[a + 9], -0.9 * dt, 1.8 * dt)
+    }
+}
+
+@overflow(wrap)
+@export("b_step")
+pub fn step(dt: f32, mut f: [f32], mut n: [i32], mut w: [i32], t: [f32], g: [u8], mut p: [f32], mut h: [i32], mut s: [u32], mut v: [f32]) {
+    let cnt = at(w, 1)
+    cars(dt, mut v, mut f, mut n, mut w, t)
+    gates(dt, mut v, f, n, w)
+    for k in 0..HN { h[k] = -1 }
+    for i in 0..cnt { let k = hcell(f[i * FS], f[i * FS + 2], n[i * IS + 9])
+        h[HN + i] = h[k]; h[k] = i.to_i32() }
+    for q in 0..cnt {
+        let i = (at(w, 2) + q) % cnt
+        let e = i * IS
+        if n[e] != 0 { continue }
+        let a = i * FS
+        let m = route(g, mut s, mut p, i * WP * 2, at(n, e + 9), f[a], f[a + 2], f[a + 12], f[a + 13])
+        w[2] = ((i + 1) % cnt).to_i32()
+        w[6] += 1
+        if m == 0 { w[9] += 1; n[e + 13] += 1
+            if n[e + 13] > 3 { f[a] = f[a + 12]; f[a + 2] = f[a + 13]; n[e + 13] = 0; p[i * WP * 2] = f[a]; p[i * WP * 2 + 1] = f[a + 2]; m = 1 } else { break } }
+        n[e] = 1; n[e + 6] = m.to_i32(); n[e + 7] = 0
+        f[a + 14] = 0.0; f[a + 15] = f[a]; f[a + 16] = f[a + 2]
+        break
+    }
+    for i in 0..cnt {
+        let a = i * FS
+        let e = i * IS
+        let x0 = f[a]
+        let z0 = f[a + 2]
+        let st = n[e]
+        if st == 6 { f[a + 11] = 0.0
+            continue }
+        let sit = 0.0f32
+        let ride = false
+        let lift = 0.0f32
+        if st == 0 { f[a + 5] = 0.0; f[a + 6] = 0.0; f[a + 17] = 1.0 }
+        if st == 1 && walk(i, dt, mut f, mut n, mut w, g, p, h) {
+            f[a + 5] = 0.0; f[a + 6] = 0.0
+            if len(f[a] - f[a + 12], f[a + 2] - f[a + 13]) > 0.6 { n[e] = 0 } else {
+                if n[e + 12] == 1 {
+                    let o = at(w, 5) + at(n, e + 3) * 5 + 4
+                    n[e + 4] = w[o]
+                    if n[e + 5] < n[e + 4] { n[e + 5] = n[e + 4] }
+                    w[o] += 1
+                    n[e] = 4
+                } else { n[e] = 2 }
+            }
+        }
+        if st == 2 {
+            let c = n[e + 2]
+            let q = line(w, c, n[e + 8])
+            let fl = t[q + 6].to_i32()
+            ride = fl & 8 != 0
+            f[a + 17] = if fl & 4 != 0 { 0.0 } else { 1.0 }
+            let dx = t[q] - f[a]
+            let dz = t[q + 1] - f[a + 2]
+            let d = len(dx, dz)
+            if fl & 1 != 0 { turn(a, t[q + 2], t[q + 3], mn(1.0, dt * 6.0), mut f); sit = if d < 0.14 { 1.0 } else { 0.0 } } else { turn(a, dx, dz, mn(1.0, dt * 6.0), mut f) }
+            let v = if ride { 0.15 } else { if fl & 1 != 0 { 0.3 } else { f[a + 7] * 0.85 } }
+            if !ride && fl & 1 == 0 && d > 0.05 && ahead(i, dx / d, dz / d, f, n, h) && f[a + 14] < 4.0 { v = 0.0; f[a + 14] += dt }
+            if slide(a, t[q], t[q + 1], v, dt, mut f) {
+                n[e] = 3; f[a + 14] = 0.0
+                f[a + 8] = t[q + 4] + (t[q + 5] - t[q + 4]) * rnd(mut w)
+                if fl & 2 != 0 { let k = n[e + 2]
+                    leave(i, mut n, mut w); n[e + 2] = k; n[e + 15] = 1 }
+                if ride { n[e + 9] = 1 }
+            }
+        }
+        if st == 3 {
+            let c = n[e + 2]
+            let q = line(w, c, n[e + 8])
+            let fl = t[q + 6].to_i32()
+            sit = (fl & 1).to_f32()
+            lift = t[q + 7]
+            turn(a, t[q + 2], t[q + 3], mn(1.0, dt * 5.0), mut f)
+            f[a + 8] -= dt
+            if f[a + 8] <= 0.0 {
+                if fl & 16 != 0 { n[e + 10] = 2 }
+                if fl & 32 != 0 { n[e + 10] = n[e + 10] | 1 }
+                n[e + 8] += 1
+                if n[e + 8] >= w[at(w, 3) + c.to_u64() * 4 + 1] {
+                    if n[e + 15] == 1 { n[e + 15] = 0; n[e + 2] = -1 }
+                    decide(i, mut f, mut n, mut w, t)
+                } else { n[e] = 2 }
+            }
+        }
+        if st == 4 {
+            let o = at(w, 5) + at(n, e + 3) * 5
+            if n[e + 5] > n[e + 4] {
+                let q = (w[o] + n[e + 5] - 1).to_u64() * 8
+                turn(a, t[q] - f[a], t[q + 1] - f[a + 2], mn(1.0, dt * 6.0), mut f)
+                if slide(a, t[q], t[q + 1], f[a + 7] * 0.7, dt, mut f) { n[e + 5] -= 1 }
+            } else {
+                let q = (w[o] + n[e + 5]).to_u64() * 8
+                turn(a, t[q + 2], t[q + 3], mn(1.0, dt * 4.0), mut f)
+                f[a + 5] = 0.0; f[a + 6] = 0.0
+                if slide(a, t[q], t[q + 1], 0.2, dt, mut f) && n[e + 4] == 0 { let c = claim(mut w, at(w, o + 2))
+                    if c >= 0 { call(i, c, mut f, mut n, mut w, t) } }
+            }
+        }
+        if st == 5 { f[a + 8] -= dt
+            f[a + 5] = 0.0; f[a + 6] = 0.0
+            if f[a + 8] <= 0.0 { decide(i, mut f, mut n, mut w, t) } }
+        let k = g[at(n, e + 9) * NC + cell(f[a], f[a + 2])]
+        let dz1 = f[a + 2] - z0
+        if st == 1 { if k == 3 { dz1 -= 0.15 * dt } else { if k == 4 { dz1 += 0.15 * dt } } }
+        let m = if ride { 0.0 } else { len(f[a] - x0, dz1) }
+        let v = m / mx(dt, 0.0001)
+        let am = if v < 0.03 { 0.0 } else { 0.16 + 0.3 * mn(1.0, v / 0.62) }
+        f[a + 18] += (am - f[a + 18]) * mn(1.0, dt * 8.0)
+        if am > 0.0 { let u = mx(0.14, f[a + 18])
+            f[a + 9] += m * 3.14159 / (0.896 * u * (1.0 - u * u / 6.0))
+            if f[a + 9] > 62.8318 { f[a + 9] -= 62.8318 } }
+        f[a + 10] += cl(sit - f[a + 10], -1.6 * dt, 1.6 * dt)
+        f[a + 11] += cl(f[a + 17] - f[a + 11], -1.4 * dt, 1.4 * dt)
+        let y = if n[e + 9] == 0 { 0.147 - 0.137 * cl((x0 - 88.95) * 12.0, 0.0, 1.0) } else { if k > 2 { 2.327 } else { 2.308 } }
+        if ride { y = 0.147 + 2.161 * cl((f[a + 2] + 6.6) / 3.74, 0.0, 1.0) }
+        f[a + 1] = y + lift
+        if ride && f[a + 2] > -5.9 { n[e + 9] = 1 }
+    }
+}
+
+@overflow(wrap)
+@export("b_draw")
+pub fn draw(mut o: [f32], mut oc: [u32], f: [f32], n: [i32], w: [i32], c: [u32], up: u64, lo: u64) {
+    let a1 = 0u64
+    let a0 = 0u64
+    for i in 0..at(w, 1) {
+        let a = i * FS
+        let e = i * IS
+        if f[a + 11] < 0.02 { continue }
+        let low = f[a + 1] < 0.24
+        if low && a0 >= lo || !low && a1 >= up { continue }
+        let r = if low { up + a0 } else { a1 }
+        if low { a0 += 1 } else { a1 += 1 }
+        for k in 0u64..4u64 { oc[r * 4 + k] = c[i * 4 + k] }
+        let q = r * 12
+        o[q] = f[a]; o[q + 1] = f[a + 1]; o[q + 2] = f[a + 2]; o[q + 3] = f[a + 9]
+        o[q + 4] = f[a + 3]; o[q + 5] = f[a + 4]; o[q + 6] = f[a + 18]; o[q + 7] = f[a + 10]
+        o[q + 8] = f[a + 11]; o[q + 9] = n[e + 10].to_f32(); o[q + 10] = (i % 7).to_f32() * 0.9; o[q + 11] = len(f[a + 5], f[a + 6])
+    }
+    for k in a1..up { o[k * 12 + 8] = 0.0 }
+    for k in a0..lo { o[(up + k) * 12 + 8] = 0.0 }
+}

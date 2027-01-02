@@ -1,0 +1,5 @@
+Package {
+    name: "wind"
+    src: "src"
+    ffi: Ffi { symbols: ["b_*"] }
+}

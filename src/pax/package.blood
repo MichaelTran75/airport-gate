@@ -1,0 +1,5 @@
+Package {
+    name: "pax"
+    src: "src"
+    ffi: Ffi { symbols: ["b_*"] }
+}

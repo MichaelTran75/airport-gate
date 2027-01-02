@@ -1,0 +1,34 @@
+    { let base = null;
+      const chassis = (o) => {
+        if (base) { const g = svcClone(base); o.add(g); return g; }
+        const { C, V } = GD, g = new THREE.Group(), Q = GD.kits(), [K, M, F] = Q; cabCore(Q, 2.25 - 6.22, -0.04);
+        GD.frame(Q, -3.9, 3.2, 0.7, 0.96, 0.46, [-3.7, -2.9, -1.7, -0.6, 0.5, 3.05]); GD.axle(Q, 2.25, 0.5, 0.46, 0.72, { steer: true }); GD.axle(Q, -2.3, 0.5, 0.46, 0.72); GS.shaft(Q, V(0.92, 0.86, 0), V(-2.02, 0.54, 0), 0.05);
+        GS.pump(Q, V(0.95, 0.72, 0.3), 0.9, -1); GS.battery(Q, V(0.6, 0.64, 0.84), 0.4, 0.24, 0.32); GD.airTank(K, M, V(-1.1, 0.66, -0.76), 0.66, 0.12); airLines(M, V(-1.1, 0.78, -0.6), [[2.05, 0.58, 0.5], [2.05, 0.58, -0.5], [-2.5, 0.62, 0.55], [-2.5, 0.62, -0.55]], 0.97); GS.line(K, [V(2.1, 1.22, -0.42), V(1.78, 1.1, -0.6), V(1.6, 0.7, -0.62), V(0.9, 0.5, -0.4), V(0.2, 0.44, -0.42)], C.copper, 0.045);
+        GD.put(g, Q, 'svc-core', false); base = g; o.add(g); return g;
+      };
+
+      const level = (g, x0, x1, y, w, col) => { const L = AP.Kit(), { V } = GD; L.quad(V(x0, y, -w), V(x1, y, -w), V(x1, y, w), V(x0, y, w), col); L.poly([V(x0, y, -w), V(x1, y, -w), V(x1, y, w), V(x0, y, w)], 's', true); L.build(g, { name: 'svc-liquid', op: 0.4, sro: 0.5 }); };
+      VCORE.cater = () => {
+        const { C, V } = GD, g = new THREE.Group(), Q = GD.kits(), [K, M, F] = Q, P = cater.userData.parts, b = new THREE.Group(), q = GD.kits(), [k, m] = q; GS.pump(Q, V(-0.7, 0.78, 0.86), 0.8, 1); GS.valves(Q, V(-0.28, 0.84, 0.86), 4); for (const s of [-1, 1]) GS.line(M, [V(-0.3, 0.9, 0.8), V(-1.4, 1.02, 0.3), V(-2.4, 1.12, s * 0.36), V(-2.95, 1.2, s * 0.36)], C.red, 0.016);
+        for (const x of [-3.35, 1.55]) for (const s of [-1, 1]) { GD.rev(K, 'y', V(x, 0.62, s * 1.08), [[0, 0.055], [0.46, 0.055]], C.steel, 12, 'f'); GS.line(M, [V(-0.3, 0.9, 0.8), V(x * 0.5, 1.0, s * 0.6), V(x, 1.06, s * 1.0)], C.blue, 0.012); }
+        for (let i = 0; i < 9; i++) k.box(V(-3.6 + i * 0.64, -0.05, 0), [0.07, 0.08, 2.3], C.dsteel, { ink: 'f' }); for (const s of [-1, 1]) for (let i = 0; i < 9; i++) k.box(V(-3.6 + i * 0.64, 1.05, s * 1.16), [0.05, 2.06, 0.04], C.steel, { ink: 'f' });
+        GD.rev(k, 'x', V(1.12, 2.3, -0.3), [[-0.22, 0.08], [-0.18, 0.1], [0.18, 0.1], [0.22, 0.08]], C.copper, 14, 's'); for (let i = 0; i < 8; i++) m.tube([V(0.78, 2.24 + i * 0.02, 0.05), V(0.78, 2.24 + i * 0.02, 0.62)], 0.008, C.copper, { seg: 5 }); m.tube([V(1.12, 2.22, 0.1), V(1.0, 2.04, 0.1), V(0.4, 2.02, 0), V(-3.4, 2.02, 0)], 0.05, C.alu, { seg: 8 });
+        GD.put(g, Q, 'cater-core', false); GD.put(b, q, 'cater-box-core', false); cater.add(g); P.box.add(b); return [chassis(cater), g, b];
+      };
+      VCORE.water = () => {
+        const { C, V } = GD, PI = Math.PI, g = new THREE.Group(), Q = GD.kits(), [K, M, F] = Q, cy = 2.02, R = 0.8; for (const x of [-1.9, -0.7, 0.5]) { GD.ring(K, 'x', V(x, cy, 0), R - 0.02, 0.022, C.steel, 28, 6); for (let i = 0; i < 24; i++) { const a = i / 24 * 2 * PI, b = (i + 1) / 24 * 2 * PI, p = (r, t) => V(x, cy + r * Math.cos(t), r * Math.sin(t)); K.quad(p(0.27, a), p(R - 0.03, a), p(R - 0.03, b), p(0.27, b), C.alu); M.line(p(0.27, a), p(0.27, b), 's'); } }
+        K.tube([V(-0.4, cy - R + 0.12, 0), V(-0.4, 1.1, 0), V(-2.2, 1.08, 0), V(-3.2, 1.3, 0.3)], 0.05, C.steel, { seg: 10 }); GD.rev(K, 'x', V(-3.45, 1.38, 0.3), [[-0.12, 0.08], [-0.09, 0.15], [0.05, 0.15], [0.08, 0.08]], C.blue, 18, 's'); GD.rev(K, 'x', V(-3.68, 1.38, 0.3), [[-0.12, 0.08], [0.1, 0.08]], C.dsteel, 14, 'f'); for (const z of [0.7, 0.92]) { GD.rev(K, 'y', V(-3.4, 1.24, z), [[0, 0.07], [0.02, 0.09], [0.5, 0.09], [0.56, 0.05]], C.white, 16, 's'); GD.rev(M, 'y', V(-3.4, 1.78, z), [[0, 0.1], [0.04, 0.1]], C.blue, 16, 'f'); } M.tube(GD.smooth([V(-3.45, 1.52, 0.3), V(-3.45, 1.9, 0.5), V(-3.4, 1.84, 0.7)], 5), 0.03, C.steel, { seg: 8 }); M.tube(GD.smooth([V(-3.4, 1.84, 0.92), V(-3.3, 2.05, 0.4), V(-3.52, 1.72, -0.3)], 5), 0.025, C.blue, { seg: 8 });
+        GD.put(g, Q, 'water-core', false); level(g, -2.88, 1.48, 2.42, 0.69, 0x7fa3b8); waterTruck.add(g); return [chassis(waterTruck), g];
+      };
+      VCORE.lav = () => {
+        const { C, V } = GD, g = new THREE.Group(), Q = GD.kits(), [K, M, F] = Q; for (const [x0, x1, n] of [[-2.2, 0.38, 4], [0.54, 1.66, 2]]) for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; for (const s of [-1, 1]) K.box(V(x, 1.74, s * 1.05), [0.05, 1.08, 0.05], C.steel, { ink: 'f' }); K.box(V(x, 1.2, 0), [0.05, 0.06, 2.1], C.steel, { ink: 'f' }); K.box(V(x, 2.44, 0), [0.05, 0.05, 1.8], C.steel, { ink: 'f' }); }
+        K.box(V(-0.9, 1.55, 0), [0.03, 0.62, 2.0], C.alu, { ink: 's' }); K.tube([V(1.1, 1.24, 0.3), V(1.1, 1.08, 0.3), V(-1.6, 1.08, 0.5), V(-2.5, 1.26, 0.5)], 0.035, C.blue, { seg: 8 }); GS.pump(Q, V(-2.6, 1.34, 0.55), 0.8, -1); K.tube([V(-2.2, 1.42, -0.62), V(-1.9, 1.3, -0.5), V(-1.5, 1.24, -0.2)], 0.09, C.dsteel, { seg: 12 }); GD.rev(K, 'y', V(-2.42, 1.16, 0), [[0, 0.045], [1.1, 0.045], [1.101, 0.03], [1.56, 0.03]], C.steel, 12, 's'); GS.line(M, [V(-2.42, 1.2, 0), V(-1.2, 1.09, -0.3), V(0.8, 0.8, 0.25)], C.red, 0.016);
+        GD.put(g, Q, 'lav-core', false); level(g, -2.2, 0.38, 1.7, 1.06, 0x8f8a78); level(g, 0.54, 1.66, 2.16, 1.06, 0x6f9bbd); lavTruck.add(g); return [chassis(lavTruck), g];
+      };
+      VCORE.bulk = () => {
+        const { C, V } = GD, o = bulkLoader, g = new THREE.Group(), b = new THREE.Group(), Q = GD.kits(), [K, M, F] = Q, q = GD.kits(), [k, m] = q; for (const s of [-1, 1]) K.box(V(0, 0.56, s * 0.42), [4.7, 0.14, 0.07], C.dsteel, { ink: 's' }); for (const x of [-2.2, -0.9, 0.4, 1.2, 2.2]) K.box(V(x, 0.56, 0), [0.07, 0.1, 0.84], C.dsteel, { ink: 'f' });
+        GS.engine(Q, V(-1.5, 0.98, -0.72), 0.52); GS.gearbox(Q, V(-0.95, 0.72, -0.4), 0.6, -1); GS.shaft(Q, V(-0.8, 0.62, -0.1), V(1.45, 0.42, 0), 0.035); for (const x of [1.55, -1.55]) { K.rod(V(x, 0.38, -0.78), V(x, 0.38, 0.78), 0.05, C.dsteel, { seg: 10, ink: 's' }); GD.rev(K, 'z', V(x, 0.38, 0), [[-0.13, 0.08], [-0.05, 0.16], [0.05, 0.16], [0.13, 0.08]], C.dsteel, 16, 's'); }
+        K.box(V(0.75, 0.72, 0.68), [0.8, 0.3, 0.36], C.dsteel, { ink: 's' }); GS.pump(Q, V(-0.6, 0.8, 0.55), 0.7, 1); GS.battery(Q, V(-1.5, 0.76, 0.6), 0.4, 0.22, 0.26); for (const s of [-1, 1]) GS.line(M, [V(-0.5, 0.8, 0.55), V(-0.1, 0.7, 0.4), V(0.05, 0.66, 0.3 + s * 0.3)], C.red, 0.014);
+        for (let i = 1; i < 14; i++) k.box(V(-1.8 + i * 8 / 14, 0.02, 0), [0.05, 0.08, 0.74], C.dsteel, { ink: 'f' }); for (const x of [-1.7, 6.1]) GD.rev(k, 'z', V(x, 0.008, 0), [[-0.34, 0.065], [0.34, 0.065]], C.steel, 16, 's'); GD.rev(k, 'z', V(5.7, -0.1, 0.2), [[-0.16, 0.08], [0.16, 0.08]], C.blue, 14, 's'); GS.line(m, [V(5.6, -0.12, 0.2), V(3, -0.1, 0.3), V(0, -0.1, 0.3)], C.red, 0.014);
+        GD.put(g, Q, 'bulk-core', false); GD.put(b, q, 'bulk-boom-core', false); o.add(g); o.userData.parts.boom.add(b); return [g, b];
+      }; }

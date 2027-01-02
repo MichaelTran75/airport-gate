@@ -1,0 +1,24 @@
+      function canoeSplit(sg, s, ax) {
+        const { yOf, LEx, TEx, hT, PT } = WS, y = yOf(s), c = LEx(y) - TEx(y), E = 2 / 2.5, fl = WING_MOV.filter(m => m.kind === 'flap' && !m.can && m.sg === sg && s > m.sp[0] && s < m.sp[1]), main = fl.find(m => !m.par);
+        const px = LEx(y) - c * Math.min(0.75, main.u0(y)) + 0.3 * S747, py = wingBotY(px, y + WROOT), lerp = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), at = (x) => { let i = 0; while (i < ax.length - 2 && x < ax[i + 1][0]) i++; return lerp(ax[i], ax[i + 1], (x - ax[i][0]) / (ax[i + 1][0] - ax[i][0])); };
+        const cut = at(px), F0 = [...ax.filter(r => r[0] > px + 0.01), cut], T0 = [cut, ...ax.filter(r => r[0] < px - 0.01)].map(([x, yc, w, h]) => [x, yc, w * 0.965, h * 0.985]), xT = TEx(y), PHI = 0.75, phi = (x) => PHI * Math.min(1, Math.max(0, (x - xT - 0.1) / 0.25));
+
+        const top = (x) => (LEx(y) - x) / c > WS.U_RS ? wingBotY(x, y + WROOT) + 0.008 : 9, shell = (R, ph, ib, lid = () => 9) => { const N = 18, V = [], I = [], ring = (r, k) => { const b = V.length / 3, f = ph(r[0]); for (let i = 0; i <= N; i++) { const a = Math.PI / 2 + f + (2 * Math.PI - 2 * f) * i / N, cs = Math.cos(a), sn = Math.sin(a); V.push(r[0], Math.min(lid(r[0]), r[1] + k * r[3] * Math.sign(sn) * Math.abs(sn) ** E), sg * (y + WROOT) + k * r[2] * Math.sign(cs) * Math.abs(cs) ** E); } return b; };
+          const O = R.map(r => ring(r, 1)), Q = R.slice(ib[0], ib[1]).map(r => ring(r, 0.93)), q = (a, b, c2, d) => I.push(a, b, c2, a, c2, d); for (let k = 0; k < O.length - 1; k++) for (let i = 0; i < N; i++) q(O[k] + i, O[k] + i + 1, O[k + 1] + i + 1, O[k + 1] + i);
+          for (let k = 0; k < Q.length - 1; k++) for (let i = 0; i < N; i++) q(Q[k] + i, Q[k + 1] + i, Q[k + 1] + i + 1, Q[k] + i + 1);
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setIndex(I); g.computeVertexNormals(); const A = g.attributes.normal, u = new THREE.Vector3(), w = new THREE.Vector3(); R.forEach((r, k) => { if (ph(r[0]) > 0) return; const a = O[k], b = a + N; u.fromBufferAttribute(A, a).add(w.fromBufferAttribute(A, b)).normalize(); A.setXYZ(a, u.x, u.y, u.z); A.setXYZ(b, u.x, u.y, u.z); });
+          const cap = [], pt = (i) => [V[i * 3], V[i * 3 + 1], V[i * 3 + 2]], z = (a, b, c2, d) => cap.push(...pt(a), ...pt(b), ...pt(c2), ...pt(a), ...pt(c2), ...pt(d)), e = ib[0] ? O.length - 1 : 0, eq = ib[0] ? Q.length - 1 : 0;
+          for (let i = 0; i < N; i++) ib[0] ? z(O[e] + i, O[e] + i + 1, Q[eq] + i + 1, Q[eq] + i) : z(O[e] + i, Q[eq] + i, Q[eq] + i + 1, O[e] + i + 1);
+          if (!ib[0]) for (let k = 0; k < Q.length - 1; k++) { if (ph(R[k][0]) <= 0) break; z(O[k], O[k + 1], Q[k + 1], Q[k]); z(O[k] + N, Q[k] + N, Q[k + 1] + N, O[k + 1] + N); }
+          const G = g.toNonIndexed(), C = new THREE.BufferGeometry(); C.setAttribute('position', new THREE.Float32BufferAttribute(cap, 3)); C.computeVertexNormals(); return mergeGeometries([G, C]); };
+        let nb = F0.length - 1; while (nb > 1 && F0[nb][0] < px + 0.45) nb--;
+        pb.add(shell(F0, () => 0, [nb, F0.length], top), MID, { thresh: 40 });
+        const nT = T0.filter(r => r[0] > xT + 0.12).length + 1, geo = shell(T0, phi, [0, nT]); geo.translate(-px, -py, -sg * (y + WROOT));
+
+        const lip = T0.map(([x, yc, , h]) => { const f = phi(x); return [x - px, yc + h * Math.cos(f) ** E - py]; }), _p = new THREE.Vector3(), low = [];
+        for (const m of fl) for (let i = 0; i <= 12; i++) { const u = m.u0(y) + 0.015 + (m.u1 - m.u0(y) - 0.015) * i / 12; low.push([m, PT(sg, y, u, -hT(y, u))]); }
+        const over = (e, th) => { const M4 = new Map(fl.map(m => [m, movM(m, e)])), cs = Math.cos(th), sn = Math.sin(th), L = lip.map(([a, b]) => [a * cs - b * sn, a * sn + b * cs]); let d = -9; for (const [m, p] of low) { _p.fromArray(p).applyMatrix4(M4.get(m)); const x = _p.x - px, yy = _p.y - py; for (let i = 0; i < L.length - 1; i++) if (x <= L[i][0] && x >= L[i + 1][0]) { d = Math.max(d, L[i][1] + (L[i + 1][1] - L[i][1]) * (x - L[i][0]) / (L[i + 1][0] - L[i][0]) - yy); break; } } return d; };
+        const p0 = over(0, 0), n = 30, TB = [0]; for (let i = 1; i <= n; i++) { const e = 1.5 * i / n, lim = Math.max(0, p0) * Math.max(0, 1 - e / 0.4) - 0.012 * Math.min(1, e / 0.4); let th = TB[i - 1]; while (th < 50 && over(e, th * Math.PI / 180) > lim) th += 0.2; TB.push(th); }
+        const g = new THREE.Group(); g.position.set(px, py, sg * (y + WROOT)); g.add(edged(geo, MID, { thresh: 40 })); plane.add(g);
+        const mv = { kind: 'flap', g, H: g.position.clone(), axis: new THREE.Vector3(0, 0, 1), tab: (e) => { const q = Math.min(n - 1e-6, Math.max(0, e / 1.5 * n)), i = Math.floor(q); return TB[i] + (TB[i + 1] - TB[i]) * (q - i); }, dx: 0, dy: 0, can: true, sg, sp: [s, s] }; WING_MOV.push(mv); WS.tails.push({ s, sg, px, py, mv, TB, main, aft: fl.find(m => m.par), at });
+      }

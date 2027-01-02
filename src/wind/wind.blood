@@ -1,0 +1,619 @@
+namespace wind
+
+@overflow(wrap) @inline
+fn nu(n: [f32], i: i64, j: i64, nx: i64, nr: i64) -> f64 {
+    if i < 0 || i >= nx || j < 0 || j >= nr { return 0.0 }
+    n[(j * nx + i).to_u64()].to_f64()
+}
+
+@overflow(wrap)
+fn thomas(n: u64, mut o: [f32], at: u64, st: u64, a: [f64], b: [f64], c: [f64], d: [f64], mut cp: [f64], mut dp: [f64]) {
+    cp[0] = c[0] / b[0]
+    dp[0] = d[0] / b[0]
+    for i in 1..n {
+        let m = b[i] - a[i] * cp[i - 1]
+        cp[i] = c[i] / m
+        dp[i] = (d[i] - a[i] * dp[i - 1]) / m
+    }
+    let x = dp[n - 1]
+    o[at + (n - 1) * st] = x.to_f32()
+    let i = n - 1
+    while i > 0 {
+        i -= 1
+        x = dp[i] - cp[i] * x
+        o[at + i * st] = x.to_f32()
+    }
+}
+
+
+@overflow(wrap)
+fn elim(mut cq: [f64], mut dq: [f64], mut cp: [f64], mut dp: [f64], e: [f64], z: [f64], b: [f64], d: [f64]) {
+    let n = cp.len
+    if cq.len < n || dq.len < n || dp.len < n || e.len < n || z.len < n || b.len < n || d.len < n { return }
+    for i in 0..n {
+        let m = b[i] + z[i] * cq[i]
+        let x = -e[i] / m
+        let y = (d[i] + z[i] * dq[i]) / m
+        cp[i] = x
+        dp[i] = y
+        cq[i] = x
+        dq[i] = y
+    }
+}
+@overflow(wrap)
+fn back(mut x: [f64], cp: [f64], dp: [f64], mut o: [f32]) {
+    let n = o.len
+    if x.len < n || cp.len < n || dp.len < n { return }
+    for i in 0..n {
+        let v = dp[i] - cp[i] * x[i]
+        x[i] = v
+        o[i] = v.to_f32()
+    }
+}
+@overflow(wrap)
+fn face(mut e: [f64], a: [f32], b: [f32], s: [u8], k: f64, q: f64) {
+    let n = a.len
+    if e.len < n || b.len < n || s.len < n { return }
+    for i in 0..n {
+        let v = k * (a[i].to_f64() + b[i].to_f64()) / 0.9 / q
+        e[i] = if s[i] != 0 { 0.0 } else { v }
+    }
+}
+@overflow(wrap)
+fn face4(mut e: [f64], a: [f32], a1: [f32], b: [f32], b1: [f32], s: [u8], k: f64, q: f64) {
+    let n = a.len
+    if e.len < n || a1.len < n || b.len < n || b1.len < n || s.len < n { return }
+    for i in 0..n {
+        let v = k * (0.25 * (a[i].to_f64() + a1[i].to_f64() + b[i].to_f64() + b1[i].to_f64())) / q
+        e[i] = if s[i] != 0 { 0.0 } else { v }
+    }
+}
+@overflow(wrap)
+fn row_s(s: [u8], mut e: [f64], mut z: [f64], mut b: [f64], mut d: [f64], f: [f32], alt: [f32], ka: f64) {
+    let n = s.len
+    if e.len < n || z.len < n || b.len < n || d.len < n || f.len < n || alt.len < n { return }
+    for i in 0..n {
+        let q = s[i] != 0
+        let x = if q { 0.0 } else { e[i] }
+        let y = if q { 0.0 } else { z[i] }
+        let g = ka * alt[i].to_f64()
+        let h = f[i].to_f64()
+        e[i] = x
+        z[i] = y
+        b[i] = 1.0 + x + y
+        d[i] = if q { g } else { h }
+    }
+}
+@overflow(wrap)
+fn vrow(a: [f32], c: [f32], s: [u8], sn: [u8], ss: [u8], v: [f32], mut e: [f64], mut z: [f64], mut b: [f64], mut d: [f64], kn: f64, ks: f64, q: f64, dt: f64, rr: f64) {
+    let n = a.len
+    if c.len < n || s.len < n || sn.len < n || ss.len < n || v.len < n || e.len < n || z.len < n || b.len < n || d.len < n { return }
+    for i in 0..n {
+        let t = s[i] != 0
+        let nj = 0.5 * (c[i].to_f64() + a[i].to_f64())
+        let x0 = kn * a[i].to_f64() / q
+        let y0 = ks * c[i].to_f64() / q
+        let x = if (s[i] | sn[i]) != 0 { 0.0 } else { x0 }
+        let y = if (s[i] | ss[i]) != 0 { 0.0 } else { y0 }
+        let g = 1.0 + x + y + dt * nj / rr
+        let h = v[i].to_f64()
+        e[i] = x
+        z[i] = y
+        b[i] = if t { 1.0 } else { g }
+        d[i] = if t { 0.0 } else { h }
+    }
+}
+@overflow(wrap)
+fn zero(mut p: [f64]) { for i in 0..p.len { p[i] = 0.0 } }
+
+@overflow(wrap)
+fn scalar(mut f: [f32], n: [f32], s: [u8], nx: u64, nr: u64, dt: f64, h: f64, mut a: [f64], mut b: [f64], mut c: [f64], mut d: [f64], mut cp: [f64], mut dp: [f64], mut cq: [f64], mut dq: [f64], mut e: [f64], mut z: [f64], mut bb: [f64], mut dd: [f64], mut lc: [f64], mut ld: [f64]) {
+    let h2 = h * h
+    for j in 0..nr {
+        for i in 0..nx {
+            let k = j * nx + i
+            if s[k] != 0 { a[i] = 0.0; b[i] = 1.0; c[i] = 0.0; d[i] = 0.0 } else {
+                let e = if i < nx - 1 && s[k + 1] == 0 { dt * 0.5 * (n[k].to_f64() + n[k + 1].to_f64()) / 0.9 / h2 } else { 0.0 }
+                let w = if i > 0 && s[k - 1] == 0 { dt * 0.5 * (n[k].to_f64() + n[k - 1].to_f64()) / 0.9 / h2 } else { 0.0 }
+                a[i] = -w
+                b[i] = 1.0 + e + w
+                c[i] = -e
+                d[i] = f[k].to_f64()
+            }
+        }
+        thomas(nx, mut f, j * nx, 1, a, b, c, d, mut cp, mut dp)
+    }
+    zero(mut cq)
+    zero(mut dq)
+    for j in 0..nr {
+        let k = j * nx
+        let y = j.to_f64()
+        let rc = (y + 0.5) * h
+        if j < nr - 1 { face(mut e, n[k..k + nx], n[k + nx..k + 2 * nx], s[k + nx..k + 2 * nx], dt * (y + 1.0) * h * 0.5, rc * h2) } else { zero(mut e) }
+        if j > 0 { face(mut z, n[k..k + nx], n[k - nx..k], s[k - nx..k], dt * y * h * 0.5, rc * h2) } else { zero(mut z) }
+        row_s(s[k..k + nx], mut e, mut z, mut bb, mut dd, f[k..k + nx], f[k..k + nx], 0.0)
+        elim(mut cq, mut dq, mut lc[k..k + nx], mut ld[k..k + nx], e, z, bb, dd)
+    }
+    zero(mut cq)
+    let j = nr
+    while j > 0 {
+        j -= 1
+        let k = j * nx
+        back(mut cq, lc[k..k + nx], ld[k..k + nx], mut f[k..k + nx])
+    }
+}
+
+@overflow(wrap)
+@export("b_diffuse")
+pub fn diffuse(mut u: [f32], mut v: [f32], mut t: [f32], mut cc: [f32], n: [f32], su: [u8], sv: [u8], s: [u8], up: [f32], inf: [u8],
+    mut a: [f64], mut b: [f64], mut c: [f64], mut d: [f64], mut cp: [f64], mut dp: [f64], mut cq: [f64], mut dq: [f64], mut e: [f64], mut z: [f64], mut bb: [f64], mut dd: [f64], mut lc: [f64], mut ld: [f64], nx: u64, nr: u64, dt: f64, h: f64) {
+    let w = nx + 1
+    let h2 = h * h
+    let ix = nx.to_i64()
+    let ir = nr.to_i64()
+    scalar(mut t, n, s, nx, nr, dt, h, mut a, mut b, mut c, mut d, mut cp, mut dp, mut cq, mut dq, mut e, mut z, mut bb, mut dd, mut lc, mut ld)
+    scalar(mut cc, n, s, nx, nr, dt, h, mut a, mut b, mut c, mut d, mut cp, mut dp, mut cq, mut dq, mut e, mut z, mut bb, mut dd, mut lc, mut ld)
+    for j in 0..nr {
+        let q = j.to_i64()
+        for i in 0..nx + 1 {
+            let f = j * w + i
+            if su[f] != 0 || i == 0 || i == nx {
+                a[i] = 0.0; b[i] = 1.0; c[i] = 0.0
+                d[i] = if su[f] != 0 || inf[f] != 0 { up[f].to_f64() } else { u[f].to_f64() }
+            } else {
+                let p = i.to_i64()
+                let e = dt * nu(n, p, q, ix, ir) / h2
+                let z = dt * nu(n, p - 1, q, ix, ir) / h2
+                a[i] = -z
+                b[i] = 1.0 + e + z
+                c[i] = -e
+                d[i] = u[f].to_f64()
+            }
+        }
+        thomas(nx + 1, mut u, j * w, 1, a, b, c, d, mut cp, mut dp)
+    }
+    let n1 = nx - 1
+    zero(mut cq)
+    zero(mut dq)
+    for j in 0..nr {
+        let f = j * w + 1
+        let k = j * nx
+        let y = j.to_f64()
+        let rc = (y + 0.5) * h
+        if j < nr - 1 { face4(mut e, n[k..k + n1], n[k + 1..k + 1 + n1], n[k + nx..k + nx + n1], n[k + nx + 1..k + nx + 1 + n1], su[f + w..f + w + n1], dt * (y + 1.0) * h, rc * h2) } else { zero(mut e) }
+        if j > 0 { face4(mut z, n[k..k + n1], n[k + 1..k + 1 + n1], n[k - nx..k - nx + n1], n[k - nx + 1..k - nx + 1 + n1], su[f - w..f - w + n1], dt * y * h, rc * h2) } else { zero(mut z) }
+        row_s(su[f..f + n1], mut e, mut z, mut bb, mut dd, u[f..f + n1], up[f..f + n1], 1.0)
+        elim(mut cq, mut dq, mut lc[k..k + n1], mut ld[k..k + n1], e, z, bb, dd)
+    }
+    zero(mut cq)
+    let j = nr
+    while j > 0 {
+        j -= 1
+        let k = j * nx
+        let f = j * w + 1
+        back(mut cq, lc[k..k + n1], ld[k..k + n1], mut u[f..f + n1])
+    }
+    for j in 1..nr {
+        let q = j.to_i64()
+        for i in 0..nx {
+            let f = j * nx + i
+            let p = i.to_i64()
+            if sv[f] != 0 { a[i] = 0.0; b[i] = 1.0; c[i] = 0.0; d[i] = 0.0 } else {
+                let e = if i < nx - 1 && sv[f + 1] == 0 { dt * 0.25 * (nu(n, p, q - 1, ix, ir) + nu(n, p, q, ix, ir) + nu(n, p + 1, q - 1, ix, ir) + nu(n, p + 1, q, ix, ir)) / h2 } else { 0.0 }
+                let z = if i > 0 && sv[f - 1] == 0 { dt * 0.25 * (nu(n, p, q - 1, ix, ir) + nu(n, p, q, ix, ir) + nu(n, p - 1, q - 1, ix, ir) + nu(n, p - 1, q, ix, ir)) / h2 } else { 0.0 }
+                a[i] = -z
+                b[i] = 1.0 + e + z
+                c[i] = -e
+                d[i] = v[f].to_f64()
+            }
+        }
+        thomas(nx, mut v, j * nx, 1, a, b, c, d, mut cp, mut dp)
+    }
+    zero(mut cq)
+    zero(mut dq)
+    for j in 0..nr + 1 {
+        let f = j * nx
+        if j == 0 || j == nr {
+            for i in 0..nx { e[i] = 0.0; z[i] = 0.0; bb[i] = 1.0; dd[i] = if sv[f + i] != 0 { 0.0 } else { v[f + i].to_f64() } }
+        } else {
+            let y = j.to_f64()
+            let rj = y * h
+            vrow(n[f..f + nx], n[f - nx..f], sv[f..f + nx], sv[f + nx..f + 2 * nx], sv[f - nx..f], v[f..f + nx], mut e, mut z, mut bb, mut dd, dt * (y + 0.5) * h, dt * (y - 0.5) * h, rj * h2, dt, rj * rj)
+        }
+        elim(mut cq, mut dq, mut lc[f..f + nx], mut ld[f..f + nx], e, z, bb, dd)
+    }
+    zero(mut cq)
+    let g = nr + 1
+    while g > 0 {
+        g -= 1
+        let k = g * nx
+        back(mut cq, lc[k..k + nx], ld[k..k + nx], mut v[k..k + nx])
+    }
+}
+
+const HW: u64 = 234
+
+@overflow(wrap)
+fn relax(mut p: [f32], e: [f32], w: [f32], u: [f32], d: [f32], me: [f64], mw: [f64], mn: [f64], ms: [f64], a: [f64], r: [f64]) {
+    let n = p.len
+    if e.len < n || w.len < n || u.len < n || d.len < n || me.len < n || mw.len < n || mn.len < n || ms.len < n || a.len < n || r.len < n { return }
+    for i in 0..n {
+        let s = me[i] * e[i].to_f64() + mw[i] * w[i].to_f64() + mn[i] * u[i].to_f64() + ms[i] * d[i].to_f64()
+        let o = p[i].to_f64()
+        p[i] = (o + 1.9 * ((s - r[i]) / a[i] - o)).to_f32()
+    }
+}
+@overflow(wrap)
+fn unzip(c: u64, mut q: [f32], mut m: [f64], p: [f32], div: [f32], s: [u8], nx: u64, nr: u64, h: f64) {
+    let nn = HW * (nr + 2)
+    let h2 = h * h
+    for x in 0..q.len { q[x] = 0.0f32 }
+    for j in 0..nr {
+        let o = (j + c) & 1
+        let y = j.to_f64()
+        let rc = (y + 0.5) * h
+        let an = (y + 1.0) * h / rc
+        let az = y * h / rc
+        let i = o
+        while i < nx {
+            let k = j * nx + i
+            let x = (j + 1) * HW + (i >> 1) + 1
+            q[x] = p[k]
+            let ke: f64 = 0.0
+            let kw: f64 = 0.0
+            let kn: f64 = 0.0
+            let ks: f64 = 0.0
+            let a: f64 = 0.0
+            let r: f64 = 0.0
+            if s[k] != 0 { a = 1.0 } else {
+                if i < nx - 1 && s[k + 1] == 0 { ke = 1.0; a += 1.0 }
+                if i > 0 { if s[k - 1] == 0 { kw = 1.0; a += 1.0 } } else { a += 1.0 }
+                if j < nr - 1 && s[k + nx] == 0 { kn = an; a += an }
+                if j > 0 && s[k - nx] == 0 { ks = az; a += az }
+                r = h2 * div[k].to_f64()
+            }
+            m[x] = ke; m[nn + x] = kw; m[2 * nn + x] = kn; m[3 * nn + x] = ks; m[4 * nn + x] = a; m[5 * nn + x] = r
+            i += 2
+        }
+    }
+}
+@overflow(wrap)
+fn half(c: u64, mut p: [f32], q: [f32], m: [f64], i0: u64, i1: u64, jb: u64, nn: u64) {
+    for j in 0..jb {
+        let o = (j + c) & 1
+        let m0 = (i0 + 1 - o) >> 1
+        let n = ((i1 + 1 - o) >> 1) - m0
+        let x = (j + 1) * HW + m0 + 1
+        relax(mut p[x..x + n], q[x + o..x + o + n], q[x + o - 1..x + o - 1 + n], q[x + HW..x + HW + n], q[x - HW..x - HW + n],
+            m[x..x + n], m[nn + x..nn + x + n], m[2 * nn + x..2 * nn + x + n], m[3 * nn + x..3 * nn + x + n], m[4 * nn + x..4 * nn + x + n], m[5 * nn + x..5 * nn + x + n])
+    }
+}
+@overflow(wrap)
+fn rezip(c: u64, q: [f32], mut p: [f32], s: [u8], nx: u64, nr: u64) {
+    for j in 0..nr {
+        let i = (j + c) & 1
+        while i < nx {
+            let k = j * nx + i
+            if s[k] == 0 { p[k] = q[(j + 1) * HW + (i >> 1) + 1] }
+            i += 2
+        }
+    }
+}
+
+@overflow(wrap)
+@export("b_project")
+pub fn project(mut u: [f32], mut v: [f32], mut p: [f32], mut div: [f32], su: [u8], sv: [u8], sol: [u8], up: [f32], inf: [u8],
+    mut q0: [f32], mut q1: [f32], mut m0: [f64], mut m1: [f64], nx: u64, nr: u64, h: f64, iters: u64, ia: u64, ib: u64, jb: u64) {
+    let w = nx + 1
+    for f in 0..w * nr { if su[f] != 0 || inf[f] != 0 { u[f] = up[f] } }
+    for f in 0..nx * (nr + 1) { if sv[f] != 0 { v[f] = 0.0 } }
+    for j in 0..nr {
+        let y = j.to_f64()
+        let rc = (y + 0.5) * h
+        let rn = (y + 1.0) * h
+        let rs = y * h
+        for i in 0..nx {
+            let k = j * nx + i
+            div[k] = if sol[k] != 0 { 0.0f32 } else {
+                ((u[j * w + i + 1].to_f64() - u[j * w + i].to_f64()) / h + (rn * v[(j + 1) * nx + i].to_f64() - rs * v[j * nx + i].to_f64()) / (rc * h)).to_f32()
+            }
+        }
+    }
+    let nn = HW * (nr + 2)
+    unzip(0, mut q0, mut m0, p, div, sol, nx, nr, h)
+    unzip(1, mut q1, mut m1, p, div, sol, nx, nr, h)
+    for _a in 0..iters { half(0, mut q0, q1, m0, 0, nx, nr, nn); half(1, mut q1, q0, m1, 0, nx, nr, nn) }
+    for _b in 0u64..60u64 { half(0, mut q0, q1, m0, ia, ib, jb, nn); half(1, mut q1, q0, m1, ia, ib, jb, nn) }
+    rezip(0, q0, mut p, sol, nx, nr)
+    rezip(1, q1, mut p, sol, nx, nr)
+    for j in 0..nr {
+        for i in 0..nx + 1 {
+            let f = j * w + i
+            if su[f] != 0 || inf[f] != 0 { u[f] = up[f] } else {
+                let pe = if i < nx { p[j * nx + i].to_f64() } else { 0.0 }
+                let pw = if i > 0 { p[j * nx + i - 1].to_f64() } else { 0.0 }
+                u[f] = (u[f].to_f64() - (pe - pw) / h).to_f32()
+            }
+        }
+    }
+    for j in 0..nr + 1 {
+        for i in 0..nx {
+            let f = j * nx + i
+            if sv[f] != 0 { v[f] = 0.0 } else {
+                let pn = if j < nr { p[j * nx + i].to_f64() } else { 0.0 }
+                let ps = p[(j - 1) * nx + i].to_f64()
+                v[f] = (v[f].to_f64() - (pn - ps) / h).to_f32()
+            }
+        }
+    }
+}
+
+@derive(Copy)
+struct Cell { k: u64, a: f64, b: f64 }
+
+@overflow(wrap) @inline(always)
+fn cell(fi0: f64, fj0: f64, w: u64, nh: u64) -> Cell {
+    let mi = w.to_f64() - 1.0001
+    let mj = nh.to_f64() - 1.0001
+    let fi = if fi0 < 0.0 { 0.0 } else { if fi0 > mi { mi } else { fi0 } }
+    let fj = if fj0 < 0.0 { 0.0 } else { if fj0 > mj { mj } else { fj0 } }
+    let i = fi.to_i32()
+    let j = fj.to_i32()
+    Cell { k: j.to_u64() * w + i.to_u64(), a: fi - i.to_f64(), b: fj - j.to_f64() }
+}
+@overflow(wrap) @inline(always)
+fn take(f: [f32], c: Cell, w: u64) -> f64 {
+    let k = c.k
+    (f[k].to_f64() * (1.0 - c.a) + f[k + 1].to_f64() * c.a) * (1.0 - c.b) + (f[k + w].to_f64() * (1.0 - c.a) + f[k + w + 1].to_f64() * c.a) * c.b
+}
+@inline(always)
+fn lo2(a: f32, b: f32) -> f32 { if b < a { b } else { a } }
+@inline(always)
+fn hi2(a: f32, b: f32) -> f32 { if b > a { b } else { a } }
+@overflow(wrap) @inline(always)
+fn low(f: [f32], k: u64, w: u64) -> f32 { lo2(lo2(f[k], f[k + 1]), lo2(f[k + w], f[k + w + 1])) }
+@overflow(wrap) @inline(always)
+fn high(f: [f32], k: u64, w: u64) -> f32 { hi2(hi2(f[k], f[k + 1]), hi2(f[k + w], f[k + w + 1])) }
+@inline(always)
+fn mag(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
+
+@overflow(wrap)
+fn mac(mut f: [f32], mut o: [f32], mut t: [f32], mut lo: [f32], mut hi: [f32], bx: [f32], br: [f32], w: u64, nh: u64, x0: f64, h: f64, di: f64, dj: f64, nx: f64, nr: f64, odd: bool) {
+    let n = w * nh
+    if f.len < n || o.len < n || t.len < n || lo.len < n || hi.len < n || bx.len < n || br.len < n { return }
+    for k in 0..n {
+        let r = br[k].to_f64()
+        let c = cell((bx[k].to_f64() - x0) / h - di, mag(r) / h - dj, w, nh)
+        let v = take(f, c, w)
+        let a = low(f, c.k, w)
+        let b = high(f, c.k, w)
+        if odd && r < 0.0 { o[k] = (-v).to_f32(); lo[k] = -b; hi[k] = -a } else { o[k] = v.to_f32(); lo[k] = a; hi[k] = b }
+    }
+    let k = 0u64
+    for j in 0..nh {
+        let r2 = 2.0 * ((j.to_f64() + nr) * h)
+        for i in 0..w {
+            let r = r2 - br[k].to_f64()
+            let x = 2.0 * (x0 + (i.to_f64() + nx) * h) - bx[k].to_f64()
+            let c = cell((x - x0) / h - di, mag(r) / h - dj, w, nh)
+            let v = take(o, c, w)
+            t[k] = if odd && r < 0.0 { (-v).to_f32() } else { v.to_f32() }
+            k += 1
+        }
+    }
+    for q in 0..n {
+        let v = o[q].to_f64() + 0.5 * (f[q].to_f64() - t[q].to_f64())
+        let a = lo[q].to_f64()
+        let b = hi[q].to_f64()
+        let y = if v < a { a } else { if v > b { b } else { v } }
+        t[q] = y.to_f32()
+    }
+    for q in 0..n { f[q] = t[q] }
+}
+
+@overflow(wrap)
+@export("b_advect")
+pub fn advect(mut u: [f32], mut v: [f32], mut t: [f32], mut c: [f32], sol: [u8], mut bxu: [f32], mut bru: [f32], mut bxv: [f32], mut brv: [f32], mut bxc: [f32], mut brc: [f32],
+    mut o: [f32], mut p: [f32], mut lo: [f32], mut hi: [f32], nx: u64, nr: u64, x0: f64, h: f64, dt: f64) {
+    let w = nx + 1
+    for j in 0..nr {
+        let r = (j.to_f64() + 0.5) * h
+        for i in 0..w {
+            let f = j * w + i
+            let x = x0 + i.to_f64() * h
+            let q = take(v, cell((x - x0) / h - 0.5, r / h, nx, nr + 1), nx)
+            bxu[f] = (x - u[f].to_f64() * dt).to_f32()
+            bru[f] = (r - q * dt).to_f32()
+        }
+    }
+    for j in 0..nr + 1 {
+        let r = j.to_f64() * h
+        for i in 0..nx {
+            let f = j * nx + i
+            let x = x0 + (i.to_f64() + 0.5) * h
+            let q = take(u, cell((x - x0) / h, r / h - 0.5, w, nr), w)
+            bxv[f] = (x - q * dt).to_f32()
+            brv[f] = (r - v[f].to_f64() * dt).to_f32()
+        }
+    }
+    for j in 0..nr {
+        let r = (j.to_f64() + 0.5) * h
+        for i in 0..nx {
+            let f = j * nx + i
+            let x = x0 + (i.to_f64() + 0.5) * h
+            let q = take(u, cell((x - x0) / h, r / h - 0.5, w, nr), w)
+            let s = take(v, cell((x - x0) / h - 0.5, r / h, nx, nr + 1), nx)
+            bxc[f] = (x - q * dt).to_f32()
+            brc[f] = (r - s * dt).to_f32()
+        }
+    }
+    mac(mut u, mut o, mut p, mut lo, mut hi, bxu, bru, w, nr, x0, h, 0.0, 0.5, 0.0, 0.5, false)
+    mac(mut v, mut o, mut p, mut lo, mut hi, bxv, brv, nx, nr + 1, x0, h, 0.5, 0.0, 0.5, 0.0, true)
+    mac(mut t, mut o, mut p, mut lo, mut hi, bxc, brc, nx, nr, x0, h, 0.5, 0.5, 0.5, 0.5, false)
+    mac(mut c, mut o, mut p, mut lo, mut hi, bxc, brc, nx, nr, x0, h, 0.5, 0.5, 0.5, 0.5, false)
+    for k in 0..nx * nr { if sol[k] != 0 { t[k] = 0.0f32; c[k] = 0.0f32 } }
+}
+
+@inline(always)
+fn mx(a: f64, b: f64) -> f64 { if b > a { b } else { a } }
+@inline(always)
+fn mn(a: f64, b: f64) -> f64 { if b < a { b } else { a } }
+
+@overflow(wrap)
+@export("b_eddy")
+pub fn eddy(u: [f32], v: [f32], sol: [u8], mut nut: [f32], mut ss: [f32], mut col: [f32], mut cs: [f32], mut cw: [f32], mut au: [f32], nx: u64, nr: u64, x0: f64, h: f64,
+    xte: f64, dn: f64, uinf: f64, kjet: f64, kml: f64, nu0: f64, win: f64, jd0: f64, jd1: f64) {
+    let w = nx + 1
+    for i in 0..nx {
+        let x = x0 + (i.to_f64() + 0.5) * h
+        col[i] = 0.0f32
+        cs[i] = 0.0f32
+        cw[i] = 0.0f32
+        if x <= xte + 0.02 {
+            let um: f64 = 0.0
+            let jm = 0u64
+            for j in 0..nr {
+                let g = if sol[j * nx + i] != 0 { 0.0 } else { mx(0.0, mag(0.5 * (u[j * w + i].to_f64() + u[j * w + i + 1].to_f64())) - uinf) }
+                au[j] = g.to_f32()
+                if au[j].to_f64() > um { um = au[j].to_f64(); jm = j }
+            }
+            if um >= 0.05 {
+                let gm: f64 = 0.0
+                let rh = (jm.to_f64() + 0.5) * h
+                for j in jm..nr - 1 {
+                    let s = (au[j].to_f64() - au[j + 1].to_f64()) / h
+                    if s > gm { gm = s }
+                }
+                for j in jm..nr - 1 {
+                    let p = au[j].to_f64()
+                    let q = au[j + 1].to_f64()
+                    if p >= um / 2.0 && q < um / 2.0 { rh = (j.to_f64() + 0.5) * h + h * (p - um / 2.0) / (p - q); break }
+                }
+                let dw = if gm > 0.0 { um / gm } else { h }
+                let d = (xte - x) / dn
+                let t = mn(1.0, mx(0.0, (d - jd0) / (jd1 - jd0)))
+                let y = t * t * (3.0 - 2.0 * t)
+                col[i] = (kjet * um * rh * y).to_f32()
+                cs[i] = um.to_f32()
+                cw[i] = dw.to_f32()
+            }
+        }
+    }
+    for j in 0..nr {
+        let r = (j.to_f64() + 0.5) * h
+        let jn = if j + 1 < nr { j + 1 } else { nr - 1 }
+        let js = if j > 0 { j - 1 } else { 0u64 }
+        for i in 0..nx {
+            let k = j * nx + i
+            if sol[k] != 0 { nut[k] = 0.0f32; ss[k] = 0.0f32 } else {
+                let fu = j * w + i
+                let ie = if i + 1 < nx { i + 1 } else { nx - 1 }
+                let iw = if i > 0 { i - 1 } else { 0u64 }
+                let sc0 = cs[i].to_f64()
+                let u0 = u[fu].to_f64()
+                let u1 = u[fu + 1].to_f64()
+                let v0 = v[k].to_f64()
+                let v1 = v[k + nx].to_f64()
+                let uc = mx(0.0, mag(0.5 * (u0 + u1)) - uinf)
+                let wr = if sc0 > 0.0 { if win > 0.0 { mn(1.0, uc / (win * sc0)) } else { 1.0 } } else { 0.0 }
+                let nb = (col[iw].to_f64() + 2.0 * col[i].to_f64() + col[ie].to_f64()) / 4.0
+                let ux = (u1 - u0) / h
+                let vr = (v1 - v0) / h
+                let vor = 0.5 * (v1 + v0) / r
+                let hj = (jn - js).to_f64() * h
+                let ur = (0.5 * (u[jn * w + i].to_f64() + u[jn * w + i + 1].to_f64()) - 0.5 * (u[js * w + i].to_f64() + u[js * w + i + 1].to_f64())) / (if hj != 0.0 { hj } else { h })
+                let hi = (ie - iw).to_f64() * h
+                let vx = (0.5 * (v[j * nx + ie].to_f64() + v[(j + 1) * nx + ie].to_f64()) - 0.5 * (v[j * nx + iw].to_f64() + v[(j + 1) * nx + iw].to_f64())) / (if hi != 0.0 { hi } else { h })
+                let sraw = (2.0 * (ux * ux + vr * vr + vor * vor) + (ur + vx) * (ur + vx)).sqrt()
+                let dw = mx(cw[i].to_f64(), 2.0 * h)
+                let sc = if sc0 > 0.0 { mn(sraw, 1.5 * sc0 / dw) } else { sraw }
+                ss[k] = sc.to_f32()
+                nut[k] = (nu0 + (if sc0 > 0.0 { mx(kml * (dw * dw) * sc, nb * wr) } else { 0.0 })).to_f32()
+            }
+        }
+    }
+}
+
+@inline(always)
+fn one(x: f64) -> f64 { mn(1.0, mx(0.0, x)) }
+@overflow(wrap)
+fn seg(m: [f64], v: f64) -> u64 {
+    let n = m.len / 4
+    let k = 0u64
+    while k + 2 < n && v > m[(k + 1) * 4] { k += 1 }
+    k * 4
+}
+@overflow(wrap)
+@export("b_ribbon")
+pub fn ribbon(t: [f32], c: [f32], px: [f32], pr: [f32], psp: [f32], page: [f32], pk: [f32], pwid: [f32], hist: [f32], cold: [f64], hot: [f64], tab: [f64],
+    mut pos: [f32], mut col: [f32], mut alp: [f32], nx: u64, nr: u64, np: u64, nt: u64, x0: f64, h: f64, cx: f64, cy: f64, cz: f64, lpp: f64) {
+    for n in 0..np {
+        let x = px[n].to_f64()
+        let sp = psp[n].to_f64()
+        let q = cell((x - x0) / h - 0.5, mag(pr[n].to_f64()) / h - 0.5, nx, nr)
+        let tmp = mx(0.0, take(t, q, nx))
+        let cj = one(take(c, q, nx))
+        let a = seg(cold, sp)
+        let u = one((sp - cold[a]) / (cold[a + 4] - cold[a]))
+        let r = cold[a + 1] + (cold[a + 5] - cold[a + 1]) * u
+        let g = cold[a + 2] + (cold[a + 6] - cold[a + 2]) * u
+        let b = cold[a + 3] + (cold[a + 7] - cold[a + 3]) * u
+        if tmp > 0.05 {
+            let e = seg(hot, tmp)
+            let w = one((tmp - hot[e]) / (hot[e + 4] - hot[e]))
+            let m = mn(1.0, (tmp - 0.05) / 0.25)
+            r += (hot[e + 1] + (hot[e + 5] - hot[e + 1]) * w - r) * m
+            g += (hot[e + 2] + (hot[e + 6] - hot[e + 2]) * w - g) * m
+            b += (hot[e + 3] + (hot[e + 7] - hot[e + 3]) * w - b) * m
+        }
+        let warm = one((tmp - 0.1) / 0.75)
+        let hs = warm * warm * (3.0 - 2.0 * warm)
+        let core = one((tmp - 0.78) / 0.14)
+        let hc = core * core * (3.0 - 2.0 * core)
+        let base = if sp < 0.15 { 0.8 * sp } else { 0.1 + 0.05 * mn(1.0, sp / 1.5) }
+        let a0 = mn(0.95, base + 0.14 * cj * mn(1.0, sp / 1.2) + 0.32 * hs + 0.45 * hc) * mn(1.0, page[n].to_f64() / 0.3) * pk[n].to_f64()
+        let w0 = ((0.005 + 0.003 * mn(1.0, sp / 3.0)) + 2.0 * lpp) * pwid[n].to_f64() * (1.0 + hc)
+        let hh = hist[n * nt * 3..(n + 1) * nt * 3]
+        for j in 0..nt {
+            let o = j * 3
+            let p = if j > 0 { o - 3 } else { 0u64 }
+            let s = if j + 1 < nt { o + 3 } else { o }
+            let tx = hh[p].to_f64() - hh[s].to_f64()
+            let ty = hh[p + 1].to_f64() - hh[s + 1].to_f64()
+            let tz = hh[p + 2].to_f64() - hh[s + 2].to_f64()
+            if tx * tx + ty * ty + tz * tz < 0.00000000000001 { tx = 1.0; ty = 0.0; tz = 0.0 }
+            let sx = ty * cz - tz * cy
+            let sy = tz * cx - tx * cz
+            let sz = tx * cy - ty * cx
+            let l = (sx * sx + sy * sy + sz * sz).sqrt()
+            let k = w0 * tab[o] / (if l > 0.0 { l } else { 1.0 })
+            sx *= k
+            sy *= k
+            sz *= k
+            let vi = (n * nt + j) * 2
+            let v = vi * 3
+            let xx = hh[o].to_f64()
+            let yy = hh[o + 1].to_f64()
+            let zz = hh[o + 2].to_f64()
+            pos[v] = (xx + sx).to_f32()
+            pos[v + 1] = (yy + sy).to_f32()
+            pos[v + 2] = (zz + sz).to_f32()
+            pos[v + 3] = (xx - sx).to_f32()
+            pos[v + 4] = (yy - sy).to_f32()
+            pos[v + 5] = (zz - sz).to_f32()
+            let hb = tab[o + 1]
+            let cr = (r + (1.0 - r) * hb).to_f32()
+            let cg = (g + (1.0 - g) * hb).to_f32()
+            let cb = (b + (1.0 - b) * hb).to_f32()
+            col[v] = cr
+            col[v + 1] = cg
+            col[v + 2] = cb
+            col[v + 3] = cr
+            col[v + 4] = cg
+            col[v + 5] = cb
+            let al = (a0 * tab[o + 2]).to_f32()
+            alp[vi] = al
+            alp[vi + 1] = al
+        }
+    }
+}
